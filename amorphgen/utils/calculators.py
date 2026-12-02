@@ -1009,12 +1009,28 @@ def get_calculator(
     # Symmetrix picks its hardware from how it was installed, so this runs
     # before the MPS fallback below (which is for plain MACE only).
     if acceleration.enabled:
-        from .accelerator import load_accelerated
-        calc = load_accelerated(acceleration, model=model, model_path=model_path,
-                                dtype=kwargs["default_dtype"],
-                                device="cpu" if device == "mps" else device)
-        if calc is not None:
-            return calc
+        from .accelerator import load_accelerated, split_head
+        # The converted file holds the model and one head (head= wins over a
+        # model:head suffix, as in _load_mace); any other MACE option
+        # (dispersion=, ...) cannot be applied and would be lost.
+        unsupported = sorted(k for k in kwargs if k not in ("default_dtype", "head"))
+        if unsupported:
+            if acceleration.engine != "auto":
+                raise AcceleratorError(
+                    f"--accelerator {acceleration.engine} cannot apply the MACE "
+                    f"option(s) {', '.join(unsupported)}; drop them or run "
+                    f"without the accelerator.")
+            print(f"[Accelerator] auto: the MACE option(s) {', '.join(unsupported)} "
+                  f"are not accelerated; running plain MACE")
+        else:
+            accelerated_model = model
+            if kwargs.get("head") is not None:
+                accelerated_model = f"{split_head(model)[0]}:{kwargs['head']}"
+            calc = load_accelerated(acceleration, model=accelerated_model,
+                                    model_path=model_path, dtype=kwargs["default_dtype"],
+                                    device="cpu" if device == "mps" else device)
+            if calc is not None:
+                return calc
 
     # ── MACE cannot run on MPS (see MPS_UNSUPPORTED_BACKENDS) ─────────────
     # The stages resolve device "auto" before calling here, so on a Mac this

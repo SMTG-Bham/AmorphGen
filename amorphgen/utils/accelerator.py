@@ -289,12 +289,17 @@ def _locked(path: Path):
         try:
             import fcntl
             fcntl.flock(handle, fcntl.LOCK_EX)
+            locked = True
         except ImportError:          # pragma: no cover - non-POSIX
-            pass
+            locked = False
+        except OSError:
+            # a file system without flock (Lustre noflock, NFSv3): writes
+            # still go through a temporary file and an atomic rename
+            locked = False
         try:
             yield
         finally:
-            with contextlib.suppress(ImportError):
+            if locked:
                 import fcntl
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
@@ -345,16 +350,21 @@ def prepare(model: str | None = None, model_path: str | None = None, *,
     target = folder / stored_name(label, sha, spline_points, head)
     key = f"{folder.name}/{target.name}"
 
+    # A converted model is only read: no lock, so a store prepared by someone
+    # else (convert: false) may be read-only.
+    if target.is_file() and not force:
+        print(f"[Accelerator] Using stored model {target}")
+        return target
+    if not convert:
+        raise AcceleratorError(
+            f"No converted model for '{model_path or model}' ({flavour} "
+            f"{version}) in {root}, and conversion is disabled "
+            f"(accelerator.convert: false). Prepare it where conversion "
+            f"is possible, with the same accelerator settings.")
     with _locked(folder / f".{target.name}.lock"):
-        if target.is_file() and not force:
+        if target.is_file() and not force:       # converted by another process meanwhile
             print(f"[Accelerator] Using stored model {target}")
             return target
-        if not convert:
-            raise AcceleratorError(
-                f"No converted model for '{model_path or model}' ({flavour} "
-                f"{version}) in {root}, and conversion is disabled "
-                f"(accelerator.convert: false). Prepare it where conversion "
-                f"is possible, with the same accelerator settings.")
         folder.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(f".{target.name}.{os.getpid()}.partial")
         command = _converter_command(source, partial, spline_points, head)
@@ -417,16 +427,39 @@ def check_against_mace(accelerated, mace, atoms) -> dict:
     }
 
 
-def _check_key(dtype: str, elements: list[str], options: dict | None) -> str:
-    """Index key of one check: the dtype, the elements and the options used.
+def _runtime(device: str | None) -> dict:
+    """What picks the hardware path at run time: the device asked for, the
+    ``SYMMETRIX_BACKEND`` setting and the Symmetrix packages installed (the
+    GPU package that matches the card is chosen when ``symmetrix`` is
+    imported)."""
+    import importlib.metadata as metadata
+    packages = {}
+    for dist in metadata.distributions():
+        name = (dist.metadata.get("Name") or "").lower()
+        if name.startswith("symmetrix"):
+            packages[name] = dist.version
+    return {"device": str(device).split(":")[0] if device else None,
+            "backend": os.environ.get("SYMMETRIX_BACKEND"),
+            "packages": dict(sorted(packages.items()))}
 
-    The options select the code path (``metal``, the execution
-    profile), so a check made with other options does not cover this one.
+
+def _check_key(dtype: str, elements: list[str], options: dict | None,
+               runtime: dict | None = None) -> str:
+    """Index key of one check: the dtype, the elements, the options and the
+    runtime used.
+
+    The options select the code path (``metal``, the execution profile) and
+    the runtime the hardware (a check made on a CPU login node does not cover
+    the GPU kernels), so a check made with either changed does not cover
+    this one.
     """
     key = f"check_{dtype}_{'-'.join(elements)}"
     if options:
         text = json.dumps(options, sort_keys=True, default=str)
         key += "_" + hashlib.sha256(text.encode()).hexdigest()[:8]
+    if runtime:
+        text = json.dumps(runtime, sort_keys=True, default=str)
+        key += "_rt" + hashlib.sha256(text.encode()).hexdigest()[:8]
     return key
 
 
@@ -443,7 +476,8 @@ def _require_passed(result: dict, tolerance: float) -> None:
 
 def validate(json_path: Path, calc, *, model: str | None, model_path: str | None,
              elements: list[str], dtype: str, tolerance: float,
-             store: str | None = None, options: dict | None = None) -> dict | None:
+             store: str | None = None, options: dict | None = None,
+             device: str | None = None) -> dict | None:
     """Compare *calc* with MACE (float64, CPU) once per stored file, dtype,
     element set and option set.
 
@@ -452,7 +486,8 @@ def validate(json_path: Path, calc, *, model: str | None, model_path: str | None
     """
     root = model_store(store)
     key = f"{json_path.parent.name}/{json_path.name}"
-    check_key = _check_key(dtype, elements, options)
+    runtime = _runtime(device)
+    check_key = _check_key(dtype, elements, options, runtime)
     previous = _read_index(root).get(key, {}).get(check_key)
     if previous is not None:
         _require_passed(previous, tolerance)
@@ -467,7 +502,12 @@ def validate(json_path: Path, calc, *, model: str | None, model_path: str | None
     result = check_against_mace(calc, mace, test_structure(elements))
     result["tolerance_meV_per_A"] = tolerance
     result["passed"] = result["max_dF_meV_per_A"] <= tolerance
-    _update_index(root, key, {check_key: result})
+    result["runtime"] = runtime
+    try:
+        _update_index(root, key, {check_key: result})
+    except OSError as exc:              # a read-only shared store
+        print(f"[Accelerator] Could not record the check in {root} ({exc}); "
+              f"it will run again next time")
     status = "OK" if result["passed"] else "FAILED"
     print(f"[Accelerator] Check vs MACE ({result['n_atoms']} atoms, {dtype}): "
           f"dE {result['dE_meV_per_atom']:.4f} meV/atom, "
@@ -491,8 +531,14 @@ def _validate_on_first_use(calc, check) -> None:
         target = atoms if atoms is not None else getattr(calc, "atoms", None)
         if target is None:
             return original(atoms, *args, **kwargs)
-        del calc.calculate                 # the check runs once, and uses calc
-        check(sorted(set(target.get_chemical_symbols()), key=_atomic_number))
+        del calc.calculate                 # the check evaluates calc itself
+        try:
+            check(sorted(set(target.get_chemical_symbols()), key=_atomic_number))
+        except BaseException:
+            # Not passed: every later call checks (and refuses) again, so a
+            # caller that catches the error cannot go on unchecked.
+            calc.calculate = calculate
+            raise
         return original(atoms, *args, **kwargs)
 
     calc.calculate = calculate
@@ -599,7 +645,7 @@ def load_accelerated(settings: AcceleratorSettings, *, model: str | None,
         def check(elements):
             validate(json_path, calc, model=model, model_path=model_path,
                      elements=elements, dtype=dtype, tolerance=settings.tolerance,
-                     store=settings.store, options=settings.options)
+                     store=settings.store, options=settings.options, device=device)
         if settings.elements:
             check(settings.elements)
         else:

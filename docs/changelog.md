@@ -10,7 +10,13 @@
   - on the ASE engine, and with `--engine torchsim` in one joined call per
     chunk of structures;
   - the model is converted once into a store and checked against MACE for the
-    elements of the run; a failed check refuses the run;
+    elements of the run and the hardware path (device, `SYMMETRIX_BACKEND`,
+    installed Symmetrix packages); a failed check refuses the run and every
+    later call; a converted model is read from a read-only store without
+    locking it;
+  - a MACE head (`model:head` or `head=`) is converted with the model; other
+    MACE options (`dispersion=`) are refused by `symmetrix-xl` and run plain
+    MACE under `auto`;
   - `auto` uses the accelerator when it is installed and the calculator is
     MACE, and otherwise carries on unchanged; a named accelerator that cannot
     be used is refused before any work;

@@ -263,7 +263,8 @@ class TestValidate:
         assert result["passed"] and result["max_dF_meV_per_A"] == 0
         assert "[OK]" in capsys.readouterr().out
         index = json.loads((store / "index.json").read_text())
-        assert index["symmetrix-xl-0.2.0/m__abc__1024.json"]["check_float64_O-Si"]["passed"]
+        checks = index["symmetrix-xl-0.2.0/m__abc__1024.json"]
+        assert [checks[k]["passed"] for k in checks if k.startswith("check_float64_O-Si_rt")] == [True]
         # second call reads the record instead of evaluating MACE again
         def no_mace(*a, **k):
             raise AssertionError("MACE should not be evaluated again")
@@ -335,7 +336,7 @@ class TestValidate:
         atoms.get_potential_energy()
         entry = json.loads((store / "index.json").read_text())[
             "symmetrix-xl-0.2.0/m__abc__1024.json"]
-        assert entry["check_float64_Na-Cl"]["passed"]
+        assert [entry[k]["passed"] for k in entry if k.startswith("check_float64_Na-Cl_rt")] == [True]
         assert "calculate" not in vars(calc)              # the hook is gone
         atoms.rattle(0.01)
         atoms.get_potential_energy()

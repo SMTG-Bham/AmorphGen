@@ -67,7 +67,10 @@ calc = get_calculator("mace-mpa-0", device="cuda",
                       accelerator={"engine": "symmetrix-xl", "elements": ["Ga", "O"]})
 ```
 
-Foundation-model names and your own `.model` files (`--model-path`) both work.
+Foundation-model names and your own `.model` files (`--model-path`) both work,
+as does a head (`mace-mh-1:omat_pbe`, or `head=` in Python). Other MACE
+options (`dispersion=` in Python) cannot be accelerated: `symmetrix-xl`
+refuses them and `auto` runs plain MACE.
 Other backends (CHGNet, SevenNet, classical potentials, ACE, LAMMPS) are not
 accelerated: `auto` runs them unchanged and `symmetrix-xl` refuses them.
 
@@ -79,8 +82,12 @@ accelerated: `auto` runs them unchanged and `symmetrix-xl` refuses them.
 2. **Check against MACE.** Energy, forces and stress of a small test cell with
    the elements of the run are compared with `mace-torch`. If the largest
    force difference exceeds `accelerator.tolerance` (default 1 meV/Å) the run
-   is refused. The result is recorded, so later runs with the same model,
-   elements and options skip the check.
+   is refused, and keeps being refused. The result is recorded, so later runs
+   with the same model, elements, options and hardware path skip the check.
+   The hardware path is the device (`cpu`, `cuda`), `SYMMETRIX_BACKEND` and
+   the installed Symmetrix packages: a check made on a CPU login node does
+   not cover a GPU run. A store prepared by someone else can be read-only; a
+   check that cannot be recorded there runs again next time.
 3. **Kernel compilation.** Symmetrix-XL compiles GPU kernels for the model the
    first time it is used (about half a minute per precision) and caches them.
 
