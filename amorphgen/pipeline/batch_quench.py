@@ -57,6 +57,13 @@ def _run_seed_index(snap_file: str, loop_idx: int, explicit=None) -> int:
     return scoped_run_index(local)
 
 
+def _run_number(snap_file: str, fallback_idx: int) -> int:
+    """The number that names a snapshot's run directory (see :func:`_run_dir_name`)."""
+    base = os.path.splitext(os.path.basename(snap_file))[0]
+    m = re.match(r"snapshot[_-]?(\d+)", base)
+    return int(m.group(1)) if m else fallback_idx
+
+
 def _run_dir_name(snap_file: str, fallback_idx: int) -> str:
     """Pick a self-documenting run-dir name from a snapshot filename.
 
@@ -64,15 +71,97 @@ def _run_dir_name(snap_file: str, fallback_idx: int) -> str:
     If no leading ``snapshot_NNNN`` index is parseable, fall back to
     ``run_{fallback_idx:04d}`` so the loop's enumerate index is preserved.
     """
-    base = os.path.splitext(os.path.basename(snap_file))[0]
-    m = re.match(r"snapshot[_-]?(\d+)", base)
-    if m:
-        return f"run_{int(m.group(1)):04d}"
-    return f"run_{fallback_idx:04d}"
+    return f"run_{_run_number(snap_file, fallback_idx):04d}"
 
 from ..utils import get_calculator, merge_config
 from ..configs import DEFAULT_CONFIG
 from . import quench, equilibrate, final_opt
+
+
+# What one run's outputs were made from, checked before a resume reuses them.
+_RESUME_RECORD = "batch_resume.json"
+_STAGE_SECTIONS = {4: "eq_high", 5: "quench", 6: "eq_low", 7: "final_opt"}
+
+
+def _resume_record(snap_file, stages, cfg, engine, seed_index, calc=None) -> dict:
+    """The inputs a batch run's outputs depend on (#88).
+
+    A light record: the input file's hash, the settings of the requested
+    stages (stage 7 with ``final_opt`` merged over ``opt``), the seed and the
+    run's seed index, the precision and guards, and the model by name and
+    file hash, or by class for a calculator passed in. The device is left
+    out: a run may resume on other hardware.
+    """
+    from ..utils.calculators import potential_kwargs
+    from ..utils.persistence import sha256_file
+    from .manifest import _json_value
+
+    settings = {}
+    for stage in stages:
+        section = _STAGE_SECTIONS.get(stage)
+        if section == "final_opt":
+            settings[section] = merge_config(cfg["opt"], cfg.get("final_opt"))
+        elif section is not None:
+            settings[section] = cfg.get(section)
+    if calc is not None:
+        cls = type(calc)
+        model = {"calculator": f"{cls.__module__}.{cls.__qualname__}"}
+    else:
+        path = cfg.get("model_path")
+        model = {"name": cfg.get("model"),
+                 "path": os.path.abspath(path) if path else None,
+                 "sha256": sha256_file(path) if path and os.path.isfile(path) else None,
+                 **potential_kwargs(cfg)}
+    return _json_value({
+        "schema_version": 1, "engine": engine,
+        "input_sha256": sha256_file(snap_file), "stages": list(stages),
+        "settings": settings, "seed": cfg.get("seed"), "seed_index": seed_index,
+        "default_dtype": cfg.get("default_dtype"), "safety": cfg.get("safety"),
+        "repulsive_core": cfg.get("repulsive_core"), "model": model,
+    })
+
+
+def _has_outputs(run_dir) -> bool:
+    import glob
+    return bool(glob.glob(os.path.join(run_dir, "final_amorphous.*"))
+                or glob.glob(os.path.join(run_dir, "stage[4-7]*")))
+
+
+def _check_resume_record(run_dir, record, label) -> None:
+    """Refuse to resume a run whose input, settings or model changed.
+
+    A run with outputs but no record (started by v1.0.0, before records
+    existed) resumes unchecked, with a warning.
+    """
+    import warnings
+    from ..utils.persistence import changed_settings
+
+    path = os.path.join(run_dir, _RESUME_RECORD)
+    if not os.path.isfile(path):
+        if _has_outputs(run_dir):
+            warnings.warn(f"[{label}] has no {_RESUME_RECORD}, so its input, settings and "
+                          f"model cannot be checked; resuming it unchecked", stacklevel=3)
+        return
+    try:
+        with open(path) as fh:
+            previous = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"[{label}] cannot read {path}: {exc}") from exc
+    if not isinstance(previous, dict) or previous.get("schema_version") != 1:
+        raise ValueError(f"[{label}] unsupported resume record {path}")
+    changes = changed_settings(previous, record)
+    if changes:
+        raise ValueError(
+            f"[{label}] cannot resume: {', '.join(changes)} changed since this run "
+            f"started (recorded in {path}). Restore them, use a new work directory, "
+            f"or run without resume to start these runs over.")
+
+
+def _write_resume_record(run_dir, record) -> None:
+    from ..utils.persistence import atomic_write_text
+    os.makedirs(run_dir, exist_ok=True)
+    atomic_write_text(os.path.join(run_dir, _RESUME_RECORD),
+                      json.dumps(record, indent=2, sort_keys=True) + "\n")
 
 
 def run(snapshot_files: list[str],
@@ -125,6 +214,7 @@ def run(snapshot_files: list[str],
                                    "uniform" if select == "uniform" else "last")
     selected = [snapshot_files[i] for i in indices]
 
+    injected = calc
     # Build calculator once
     if calc is None:
         from ..utils.common import resolve_device
@@ -149,9 +239,18 @@ def run(snapshot_files: list[str],
     results = []
     # fail fast: an out-of-range snapshot number must stop the batch before any
     # run starts, not when its turn comes after hours of MD
+    # A resume must also reuse only outputs made from the same input,
+    # settings and model: check every run before any starts.
+    records = []
     for i, snap_file in enumerate(selected):
-        _run_seed_index(snap_file, i,
-                        cfg_override.get("run_index") if cfg_override else None)
+        seed_index = _run_seed_index(snap_file, i,
+                                     cfg_override.get("run_index") if cfg_override else None)
+        records.append(_resume_record(snap_file, stages, global_cfg, "ase",
+                                      seed_index, calc=injected))
+        if resume:
+            run_name = _run_dir_name(snap_file, fallback_idx=i)
+            _check_resume_record(work_dir if single_run else os.path.join(work_dir, run_name),
+                                 records[-1], work_dir if single_run else run_name)
 
     for i, snap_file in enumerate(selected):
         run_name = _run_dir_name(snap_file, fallback_idx=i)
@@ -166,7 +265,7 @@ def run(snapshot_files: list[str],
             results.append(read(existing))
             continue
 
-        os.makedirs(run_dir, exist_ok=True)
+        _write_resume_record(run_dir, records[i])
         target = work_dir if single_run else f"{run_name}/"
         print(f"\n  {'-' * 60}")
         print(f"  Run {i+1:04d} / {len(selected)}  <-  {os.path.basename(snap_file)}  ->  {target}")
@@ -325,23 +424,31 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
                  if _explicit is not None else run_index_for(cfg))
     batch_size = batch_size or (cfg.get("opt", {}) or {}).get("batch_size") or "auto"
 
-    runs = []                      # (run_dir, snapshot_file)
+    runs = []                      # (run_dir, snapshot_file, run number)
     finals = []
+    records = {}
     for i, f in enumerate(snapshot_files):
+        number = _run_number(f, fallback_idx=i)
         run_dir = os.path.join(work_dir, _run_dir_name(f, fallback_idx=i))
+        records[run_dir] = _resume_record(f, stages, cfg, "torchsim", job_index)
+        if resume:
+            _check_resume_record(run_dir, records[run_dir], os.path.basename(run_dir))
         final = os.path.join(run_dir, "final_amorphous.xyz")
         if resume and os.path.isfile(final):
             finals.append(final)
             continue
-        runs.append((run_dir, f))
+        runs.append((run_dir, f, number))
     if resume and finals:
         print(f"  [Resume] {len(finals)} run(s) already complete, {len(runs)} to do")
     if not runs:
         return finals
+    for run_dir, _, _ in runs:
+        _write_resume_record(run_dir, records[run_dir])
 
     model = build_model(cfg.get("model", "mace-mpa-0"), device=cfg.get("device", "auto"),
                         model_path=cfg.get("model_path"), classical_params=cfg.get("classical_params"),
-                        dtype="float64" if cfg.get("default_dtype") in (None, "auto") else cfg["default_dtype"])
+                        dtype="float64" if cfg.get("default_dtype") in (None, "auto") else cfg["default_dtype"],
+                        accelerator=cfg.get("accelerator"))
 
     def validate_checkpoint(frames):
         """Re-evaluate resumed frames before writing any reconstructed output."""
@@ -364,7 +471,7 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
         print(f"  [Resume] chunk size {batch_size} taken from {size_file}")
     if str(batch_size).lower() == "auto":
         from ..utils.torchsim_engine import estimate_batch_size
-        batch_size = estimate_batch_size(model, [read(f) for _, f in runs[:4]], fraction=0.5,
+        batch_size = estimate_batch_size(model, [read(f) for _, f, _ in runs[:4]], fraction=0.5,
                                          md=True, fallback=16, safety=cfg.get("safety"),
                                          repulsive_core=cfg.get("repulsive_core"))
     batch_size = int(batch_size)
@@ -376,9 +483,12 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
 
     for c0 in range(0, len(runs), batch_size):
         chunk = runs[c0:c0 + batch_size]
-        ci = c0 // batch_size                   # chunk index: part of the noise seed
-        dirs = [d for d, _ in chunk]
-        atoms = [read(f) for _, f in chunk]
+        # The chunk's noise stream is keyed by the number that names its first
+        # run directory, the identity resume goes by. Its position among the
+        # unfinished runs would repeat a finished chunk's stream on resume (#87).
+        stream = chunk[0][2]
+        dirs = [d for d, _, _ in chunk]
+        atoms = [read(f) for _, f, _ in chunk]
         if len(runs) > batch_size:
             print(f"  [torch-sim] chunk {c0 // batch_size + 1}/{(len(runs) + batch_size - 1) // batch_size}")
 
@@ -435,14 +545,15 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
             atoms = batch_nvt(
                 atoms, model, temperatures, n - done, timestep_fs=dt,
                 friction=float(c.get("friction", 0.01)), seed=seed,
-                stage=stage, tag=ci * 1_000_000 + done, run_index=job_index,
+                stage=stage, tag=stream * 1_000_000 + done, run_index=job_index,
                 writers=ws, safety=cfg.get("safety"),
                 repulsive_core=cfg.get("repulsive_core"))
             diagnose_stage()
             for d, a in zip(dirs, atoms):
                 write(os.path.join(d, endname), a, format="extxyz")
         if 7 in stages:
-            c = cfg.get("final_opt") or cfg["opt"]
+            # as in opt_cell: a partial final_opt overrides single opt values
+            c = merge_config(cfg["opt"], cfg.get("final_opt"))
             print(f"  [Stage 7] batched relaxation, fmax {c.get('fmax', 0.01)}, cell filter {c.get('cell_filter', 'cubic')}")
             for a in atoms:
                 a.set_momenta(np.zeros_like(a.positions))

@@ -77,7 +77,7 @@ def compute_cutoff_robustness(atoms_list, max_cutoff, get_cutoff_fn,
     pair_counts = {p: [] for p in resolved}
     centre_counts = {s: [] for s in species}
     for atoms in frames:
-        syms = np.asarray(atoms.get_chemical_symbols())
+        syms = np.asarray(atoms.get_chemical_symbols(), dtype=str)
         for s in species:
             centre_counts[s].append(int(np.count_nonzero(syms == s)))
         if limits[-1] > 0 and len(atoms):

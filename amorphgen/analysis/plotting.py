@@ -13,6 +13,8 @@ does not carry (a)-(d) sub-panel labels.
 from __future__ import annotations
 
 import os
+import warnings
+
 import numpy as np
 
 from .rdf import DEFAULT_SMEARING, _shared_rmax
@@ -246,7 +248,17 @@ def plot_analysis(analyser, output_dir=".", prefix="analysis",
     pairs = [f"{s1}-{s2}" for i, s1 in enumerate(unique)
              for s2 in unique[i:]]
     if rdf_pairs is not None:
-        pairs = [p for p in pairs if p in rdf_pairs]
+        # a requested pair matches in either order and keeps its spelling
+        spelling = {}
+        for request in rdf_pairs:
+            spelling.setdefault(frozenset(str(request).split("-")), request)
+        present = {frozenset(p.split("-")) for p in pairs}
+        for key, request in spelling.items():
+            if key not in present:
+                warnings.warn(f"rdf_pairs: {request!r} is not an element pair "
+                              f"of {formula}; skipped", stacklevel=2)
+        pairs = [spelling[frozenset(p.split("-"))] for p in pairs
+                 if frozenset(p.split("-")) in spelling]
 
     fig, ax = _figure(figsize=(7, 4.5))
     rdf_csv_data = {}

@@ -51,13 +51,14 @@ def test_empty_source_list_raises():
 
 
 def test_pair_missing_from_cutoff_table_is_unbonded_and_warned_once():
-    # The cutoff table comes from the canonical first frame (pure Si), so the
-    # Si-O pair of the second frame has no entry.
+    # A per-pair table covers every frame's species, so leave the Si-O pair
+    # of the second frame out of it by hand.
     lone = Atoms("Si", positions=[[5, 5, 5]], cell=[10] * 3, pbc=True)
     bonded = _mol("SiO", [[0, 0, 0], [BOND, 0, 0]])
     with pytest.warns(UserWarning, match="different compositions"):
         sa = StructureAnalyser([bonded, lone], cutoff={"default": 2.0, "Si-Si": 2.5})
-    assert sa.cutoff == {"Si-Si": 2.5}
+    assert sa.cutoff == {"O-O": 2.0, "O-Si": 2.0, "Si-Si": 2.5}
+    sa.cutoff = {"Si-Si": 2.5}
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         first = sa.coordination()

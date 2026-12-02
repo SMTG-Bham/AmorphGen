@@ -31,6 +31,7 @@ Convert structure files between formats (xyz/extxyz/vasp/cif):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 import os
 
@@ -365,6 +366,17 @@ def _add_arguments(p):
     g_calc.add_argument("--lammps-elements", default=None, metavar="EL,EL",
                         help="Element of each LAMMPS type in order, e.g. 'Si,O'. "
                              "Needed when no '* * file El ...' pair_coeff line names them.")
+    g_calc.add_argument("--accelerator", default=None,
+                        choices=["none", "auto", "symmetrix-xl"],
+                        help="Run the MACE model through Symmetrix-XL: the model is "
+                             "converted once into the model store "
+                             "(~/.amorphgen/models or $AMORPHGEN_MODEL_STORE) and "
+                             "checked against MACE. 'auto' uses it when it is "
+                             "installed, else plain MACE.")
+    g_calc.add_argument("--accelerator-option", action="append", default=None,
+                        metavar="KEY=VALUE",
+                        help="Option for the accelerator, e.g. metal=true or "
+                             "execution_profile=speed; repeat for several.")
     g_calc.add_argument("-d", "--device", default="auto",
                         choices=["auto", "cuda", "cpu", "mps"],
                         help="Device.")
@@ -1020,6 +1032,68 @@ def _parse_composition(spec: str) -> dict[str, int]:
     return comp
 
 
+def _parse_key_values(items, flag: str) -> dict | None:
+    """``["metal=true", "neighbor_skin=0.4"]`` → ``{"metal": True, "neighbor_skin": 0.4}``."""
+    if not items:
+        return None
+    import yaml
+    parsed = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key.strip():
+            raise SystemExit(f"Error: {flag} expects KEY=VALUE, got '{item}'")
+        parsed[key.strip()] = yaml.safe_load(value)
+    return parsed
+
+
+def _fill_accelerator_elements(args, override: dict) -> None:
+    """Give the accelerator the run's elements when they are known.
+
+    They are used for the first-use check against MACE. They come from
+    --composition, a random_gen composition, the input structure, the
+    structures in --input-dir, or --snapshot-dir (a directory of structures
+    or a trajectory file).
+    """
+    acc = override.get("accelerator")
+    if isinstance(acc, str):
+        acc = override["accelerator"] = {"engine": acc}
+    if not isinstance(acc, dict) or acc.get("engine") in (None, "none") or acc.get("elements"):
+        return
+    elements = set()
+
+    def from_directory(folder):
+        from ase.io import read
+        for name in sorted(os.listdir(folder))[:50]:
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and not name.startswith("."):
+                with contextlib.suppress(Exception):
+                    elements.update(read(path).get_chemical_symbols())
+
+    spec = getattr(args, "composition", None)
+    snapshots = getattr(args, "snapshot_dir", None)
+    rg = override.get("random_gen") or {}
+    try:
+        if spec:
+            elements.update(_parse_composition(spec))
+        elif isinstance(rg.get("composition"), dict):
+            elements.update(rg["composition"])
+        elif getattr(args, "input_file", None) and os.path.isfile(args.input_file):
+            from ase.io import read
+            elements.update(read(args.input_file).get_chemical_symbols())
+        elif getattr(args, "input_dir", None) and os.path.isdir(args.input_dir):
+            from_directory(args.input_dir)
+        elif snapshots and os.path.isdir(snapshots):
+            from_directory(snapshots)
+        elif snapshots and os.path.isfile(snapshots):
+            from ase.io import read
+            with contextlib.suppress(Exception):
+                elements.update(read(snapshots, index=0).get_chemical_symbols())
+    except (OSError, ValueError):
+        return
+    if elements:
+        acc["elements"] = sorted(elements)
+
+
 def _cli_calculator_kwargs(args, override):
     return calculator_kwargs(override, defaults={
         key: getattr(args, key)
@@ -1029,19 +1103,21 @@ def _cli_calculator_kwargs(args, override):
 
 def _potential_kwargs(override: dict) -> dict:
     """Extract the potential parameter blocks (classical_params,
-    lammps_params, ace_params) from the config override if present."""
+    lammps_params, ace_params, symmetrix_params) from the config override
+    if present."""
     from .utils.calculators import potential_kwargs
     return potential_kwargs(override)
 
 
 def _infer_potential_model(override: dict) -> str | None:
-    """Set ``model`` to ace / lammps when only their settings were given.
+    """Set ``model`` to ace / lammps / symmetrix when only their settings were given.
 
-    A ``.yaml`` / ``.yace`` / ``.ace`` model_path implies ACE, and a
-    lammps_params block (or --pair-style) implies LAMMPS. Returns an error
+    A ``.yaml`` / ``.yace`` / ``.ace`` model_path implies ACE, a ``.json``
+    model_path implies Symmetrix, and a lammps_params block (or
+    --pair-style) implies LAMMPS. Returns an error
     message when the model was set to something that would ignore them.
     """
-    from .utils.calculators import is_ace_file
+    from .utils.calculators import is_ace_file, is_symmetrix_file
     model = override.get("model")
     path = override.get("model_path")
     if path is not None and is_ace_file(path):
@@ -1050,6 +1126,12 @@ def _infer_potential_model(override: dict) -> str | None:
         elif model.lower() != "ace":
             return (f"{path} is an ACE potential, but the model is '{model}'; "
                     f"use --model ace (or drop the model setting).")
+    if path is not None and is_symmetrix_file(path):
+        if model is None:
+            override["model"] = model = "symmetrix"
+        elif model.lower() != "symmetrix":
+            return (f"{path} is a Symmetrix model, but the model is '{model}'; "
+                    f"use --model symmetrix (or drop the model setting).")
     if override.get("lammps_params"):
         if model is None:
             override["model"] = model = "lammps"
@@ -1184,6 +1266,10 @@ def _build_override(args, parser, explicit_only: bool = False,
         "run_index": get("run_index"),
         "engine": get("engine"),
         "model_path": get("model_path"),
+        "accelerator": {
+            "engine": get("accelerator"),
+            "options": _parse_key_values(get("accelerator_option"), "--accelerator-option"),
+        },
         "device": get("device"),
         "default_dtype": get("default_dtype"),
         "opt": {
@@ -1569,6 +1655,10 @@ def _run_hybrid_ensemble(args, override: dict) -> None:
     print(bar)
 
 
+# What _collect_ensemble_final wrote into a final/ directory (#89)
+_COLLECTED_MANIFEST = "collected_files.json"
+
+
 def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
                             prefix: str, fmt_map: dict,
                             snapshot_files: list[str] | None = None,
@@ -1577,10 +1667,20 @@ def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
 
     Input filenames preserve the snapshot index of a flat output and restrict
     collection to the current batch. Torch-sim always uses run_NNNN directories.
+
+    ``final_dir`` must hold only the current ensemble, since directory
+    analysis reads every structure in it (#89). ``_COLLECTED_MANIFEST`` lists
+    what the collector wrote; files it wrote before that this collection does
+    not (a shrunk selection, another format or prefix) are deleted, with
+    their relaxation sidecars. Files the collector did not write are left
+    alone, with a warning if they look like its own output.
     """
     import glob as _glob
+    import json
+    import warnings
     from ase.io import read, write
     from .pipeline.batch_quench import _run_dir_name
+    from .utils.persistence import atomic_write_text
     from .utils.relaxation import read_relaxation_metadata, write_relaxation_metadata
 
     if output_format not in fmt_map:
@@ -1620,18 +1720,53 @@ def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
         raise FileNotFoundError(f"No final batch outputs found in {quench_dir!r}.")
 
     os.makedirs(final_dir, exist_ok=True)
+    manifest = os.path.join(final_dir, _COLLECTED_MANIFEST)
+    previous = None
+    if os.path.isfile(manifest):
+        try:
+            with open(manifest) as fh:
+                previous = json.load(fh)["files"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"Cannot read {manifest}: {exc}") from exc
     n_collected = 0
+    written = []
     for name, src in runs:
         idx = name.removeprefix("run_")
         dest = os.path.join(final_dir, f"{prefix}_{idx}{ext}")
         atoms = read(src)
         read_relaxation_metadata(src, atoms)
+        sidecar = dest + ".relaxation.json"
+        if os.path.isfile(sidecar):
+            os.remove(sidecar)            # it described the file being replaced
         if ase_format == "vasp":
             write_sorted_vasp(dest, atoms)
         else:
             write(dest, atoms, format=ase_format)
         write_relaxation_metadata(dest, atoms)
+        written.append(os.path.basename(dest))
+        if os.path.isfile(sidecar):
+            written.append(os.path.basename(sidecar))
         n_collected += 1
+    if previous is not None:
+        stale = sorted(set(previous) - set(written))
+        for name in stale:
+            path = os.path.join(final_dir, os.path.basename(name))
+            if os.path.isfile(path):
+                os.remove(path)
+        if stale:
+            print(f"  Removed {len(stale)} file(s) of an earlier collection from {final_dir}/")
+    # what is left under this prefix was not written by the collector (or by
+    # one older than the manifest): keep it, but say analysis will read it
+    others = sorted(set(os.path.basename(f) for f in _glob.glob(
+        os.path.join(final_dir, f"{_glob.escape(prefix)}_*"))) - set(written))
+    if others:
+        warnings.warn(
+            f"{final_dir}/ also holds {', '.join(others[:5])}"
+            f"{' ...' if len(others) > 5 else ''}, which this collection did not write; "
+            f"analysing the directory will include them. Delete them or collect "
+            f"into an empty directory.", stacklevel=2)
+    atomic_write_text(manifest, json.dumps({"schema_version": 1, "files": written},
+                                           indent=2) + "\n")
     print(f"  Collected {n_collected} final structures -> {final_dir}/")
 
 
@@ -1749,6 +1884,7 @@ def _main():
     if potential_error:
         print(f"Error: {potential_error}")
         sys.exit(1)
+    _fill_accelerator_elements(args, override)
 
     # --hybrid-ensemble / --batch-opt relax with the stage-7 ("final_opt")
     # settings; let a YAML that only has an `opt:` block drive that relax
@@ -1780,16 +1916,26 @@ def _main():
     # 1-4 of MD.
     if until_options is not None or _requires_calculator(args, override.get("analysis", {})):
         from .utils.calculators import (require_backend, require_dtype,
-                                        require_potential, BackendNotInstalledError)
+                                        require_potential, BackendNotInstalledError,
+                                        backend_for)
+        from .utils.accelerator import require_accelerator
         model = override.get("model", args.model) or "mace-mpa-0"
         model_path = override.get("model_path", getattr(args, "model_path", None))
         engine = "torchsim" if until_options is not None else override.get("engine")
         try:
             require_backend(model, model_path=model_path)
             require_dtype(model, override.get("default_dtype", args.default_dtype),
-                          model_path=model_path)
+                          model_path=model_path,
+                          device=override.get("device", args.device))
             require_potential(model, model_path, engine=engine,
-                              **_potential_kwargs(override))
+                              **{k: v for k, v in _potential_kwargs(override).items()
+                                 if k != "accelerator"})
+            require_accelerator(override.get("accelerator"),
+                                backend=backend_for(model, model_path),
+                                model=model, model_path=model_path,
+                                default_dtype=override.get("default_dtype",
+                                                           args.default_dtype),
+                                engine=engine)
         except (BackendNotInstalledError, ValueError, NotImplementedError,
                 FileNotFoundError) as exc:
             print(f"Error: {exc}")
@@ -2325,7 +2471,14 @@ def _main():
                 _collect_convergence_summaries(
                     convergence_descriptors, name, result.get("uncertainty"))
             rdf_names = {name for name in tolerances if name.startswith("rdf.")}
-            rdf_names.update(f"rdf.{pair}" for pair in (an_cfg.get("rdf_pairs") or []))
+            # an rdf_pairs entry is the same descriptor as a tolerance on
+            # the pair in the other order; the tolerance's name is kept
+            requested = {frozenset(name.removeprefix("rdf.").split("-"))
+                         for name in rdf_names}
+            for pair in an_cfg.get("rdf_pairs") or []:
+                if frozenset(str(pair).split("-")) not in requested:
+                    requested.add(frozenset(str(pair).split("-")))
+                    rdf_names.add(f"rdf.{pair}")
             if args.total_rdf or an_cfg.get("total_rdf", False):
                 rdf_names.add("rdf.total")
             angle_names = {name for name in tolerances
@@ -2653,7 +2806,7 @@ def _main():
         # If still None, generate_random will auto-detect from composition
 
         # dmax_factor: CLI > YAML > default (1.5)
-        if args.dmax_factor == 1.5 and "dmax_factor" in rg_cfg:
+        if not _typed("--dmax-factor") and "dmax_factor" in rg_cfg:
             args.dmax_factor = rg_cfg["dmax_factor"]
 
         # cell_filter: CLI > YAML random_gen > explicit YAML opt > "cubic"
@@ -2665,7 +2818,7 @@ def _main():
         # stress guard tell users to set a value their YAML already had.
         ff_default = parser.get_default("cell_filter")
         cell_filter = args.cell_filter
-        if cell_filter == ff_default:
+        if not _typed("-C", "--cell-filter"):
             opt_cf = None
             if isinstance(override, dict) and isinstance(override.get("opt"), dict):
                 opt_cf = override["opt"].get("cell_filter")
@@ -2703,7 +2856,7 @@ def _main():
                 "engine": "torchsim" if use_torchsim else "ase",
             }
             # Only when set, so runs started before these backends resume.
-            for key in ("lammps_params", "ace_params"):
+            for key in ("lammps_params", "ace_params", "symmetrix_params", "accelerator"):
                 if override.get(key):
                     relax_settings[key] = override[key]
             if use_torchsim:

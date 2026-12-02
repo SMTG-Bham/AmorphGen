@@ -140,7 +140,7 @@ It requires Python 3.12 or newer; hybrid MD supports NVT only. See the
 
 ## Authors & Contact
 
-**Authors:** [Chaiyawat Kaewmeechai](https://orcid.org/0000-0003-1603-2659), [Louie Slocombe](https://orcid.org/0000-0002-6986-5526) and [David O. Scanlon](https://orcid.org/0000-0001-9174-8601)<br>
+**Authors:** [Chaiyawat Kaewmeechai](https://orcid.org/0000-0003-1603-2659), [Louie Slocombe](https://orcid.org/0000-0002-6986-5526), [Alexis G. Manche](https://orcid.org/0000-0002-8505-474X) and [David O. Scanlon](https://orcid.org/0000-0001-9174-8601)<br>
 **Maintainer:** [Chaiyawat Kaewmeechai](https://cywkmc21.github.io/), University of Birmingham<br>
 **Email:** `c[dot]kaewmeechai[at]bham[dot]ac[dot]uk`
 
@@ -151,21 +151,34 @@ For research collaborations or scientific questions, please email the maintainer
 
 ## Citing AmorphGen
 
-If you use AmorphGen in your research, cite the software version you used.
+If you use AmorphGen in your research, cite the paper
+([arXiv:2611.29539](https://doi.org/10.48550/arXiv.2611.29539))
+and the software version you used.
 The repository includes a [CITATION.cff](https://github.com/SMTG-Bham/AmorphGen/blob/main/CITATION.cff)
-file; a BibTeX citation is:
+file; the BibTeX entries are:
 
 ```bibtex
+@article{kaewmeechai2026amorphgen,
+  author  = {Kaewmeechai, Chaiyawat and Slocombe, Louie and Manche, Alexis G. and Scanlon, David O.},
+  title   = {AmorphGen: A Python package for amorphous structure generation
+             with machine-learning and classical interatomic potentials},
+  journal = {arXiv preprint arXiv:2611.29539},
+  year    = {2026},
+  doi     = {10.48550/arXiv.2611.29539}
+}
+
 @misc{amorphgen,
-  author = {Kaewmeechai, Chaiyawat and Slocombe, Louie and Scanlon, David O.},
+  author = {Kaewmeechai, Chaiyawat and Slocombe, Louie and Manche, Alexis G. and Scanlon, David O.},
   title  = {AmorphGen: A Python package for amorphous structure generation
             with machine-learning and classical interatomic potentials},
   year   = {2026},
+  doi    = {10.5281/zenodo.24207926},
   url    = {https://github.com/SMTG-Bham/AmorphGen}
 }
 ```
 
-A Zenodo DOI for each tagged release will be added on first stable release.
+The Zenodo DOI above always resolves to the latest release; each release also has
+its own DOI on Zenodo.
 Please also cite the underlying interatomic potential you use (MACE, CHGNet,
 SevenNet, or the ACE or LAMMPS potential and the code that evaluates it) and
 any reference structures or experimental data you compare against.
@@ -196,6 +209,7 @@ guides/best-practices
 guides/analysis
 guides/exafs
 guides/backends
+guides/accelerator
 guides/yaml-config
 guides/benchmarks
 guides/api-reference

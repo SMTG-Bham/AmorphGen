@@ -223,7 +223,10 @@ def compute_vibrational_dos(
         area = trapezoid(kernel, grid)
         if not np.isfinite(area) or area <= 0:
             raise ValueError("sigma is too small to resolve on the frequency grid")
-        kernel /= area * len(frequencies)
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            kernel /= area * len(frequencies)
+        if not np.all(np.isfinite(kernel)):
+            raise ValueError("sigma is too small to resolve on the frequency grid")
         dos += kernel
         frame_index = mode_structures[mode_index]
         frame_kernel = kernel * len(frequencies) / per_structure[frame_index]["n_modes"]

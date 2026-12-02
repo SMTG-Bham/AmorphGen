@@ -544,11 +544,10 @@ def format_connectivity_report(r: dict) -> str:
                      f"with such sites: {100 * r['fraction_of_structures']:.1f}%")
     if len(r["per_structure_edge_percent"]) > 1:
         v = np.array([value for value in r["per_structure_edge_percent"] if value is not None])
-        if not len(v):
-            return "\n".join(lines)
-        lines.append(f"    per-structure edge/face-sharing cations: "
-                     f"{v.mean():.1f}%, structure SD {v.std():.1f}% "
-                     f"(min {v.min():.1f}, max {v.max():.1f})")
+        if len(v):
+            lines.append(f"    per-structure edge/face-sharing cations: "
+                         f"{v.mean():.1f}%, structure SD {v.std():.1f}% "
+                         f"(min {v.min():.1f}, max {v.max():.1f})")
     uncertainty = r.get("uncertainty")
     if uncertainty and uncertainty["sem"] is not None:
         lines.append(f"    Edge/face site-percent mean: SEM={uncertainty['sem']:.2f}%; "
