@@ -10,6 +10,11 @@
   MACE now falls back to the CPU with a warning; an explicit `--device mps`
   with a MACE model is refused before any work. CHGNet and SevenNet still run
   on MPS.
+- torch-sim batch quench through the Python API (`run_torchsim`): a partial
+  `final_opt` block replaced the whole `opt` block, so `final_opt: {fmax: ...}`
+  alone reset the optimiser, step limit and cell filter to their defaults
+  (a fixed-cell relax became a cubic cell relax). Stage 7 now merges
+  `final_opt` over `opt`, as the ASE engine does (#90).
 
 ## v1.0.0 (2026-11-13)
 
