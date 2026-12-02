@@ -50,7 +50,7 @@ use `--batch-stages 4 5 6 7` for hybrid inputs.
 
 `--hybrid-ensemble` processes all inputs in the first matching format (`*.xyz`, `*.extxyz`, `*.vasp`, `*.cif`, then `POSCAR*`); `-n` and `--n-runs` do not limit this mode. Use a directory containing only the intended structures.
 
-With `--resume`, completed runs are skipped and interrupted MD continues from saved frames. Keep the input set, ordering and protocol unchanged when resuming; final files are collected again.
+With `--resume`, completed runs are skipped and interrupted MD continues from saved frames. Keep the input set, ordering and protocol unchanged when resuming (a changed input, stage setting, seed or model is refused, see the batch-quench guide); final files are collected again.
 
 ### Batched on a GPU with torch-sim
 

@@ -86,6 +86,16 @@
   raising; cutoff robustness on an empty structure warned under NumPy 1.24;
   the connectivity report of several structures without cation sites left out
   its "SEM/t interval unavailable" line (#72).
+- Batch quench resume (`--resume`, both engines) took an existing
+  `final_amorphous.xyz` or trajectory as proof the run was done, so a run
+  resumed with a changed input, setting or model silently returned the old
+  result (a Cu input swapped for Ag still returned Cu). Each run directory now
+  keeps a `batch_resume.json` with the input file's hash, the settings of the
+  requested stages, the seed and run index, the precision and guards, and the
+  model (name and file hash, or the class of a calculator passed in). Every
+  run is checked before any starts, and a mismatch stops the resume, naming
+  what changed. A run from v1.0.0, which has no record, resumes unchecked
+  with a warning (#88).
 
 ## v1.0.0 (2026-11-13)
 
