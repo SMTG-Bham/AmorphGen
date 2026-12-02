@@ -1,0 +1,94 @@
+name: Publish to PyPI
+
+# Uploads the sdist and wheel of a release to PyPI with Trusted Publishing:
+# PyPI accepts a short-lived OIDC token GitHub issues to this workflow, so no
+# API token is stored or typed. PyPI must list this repository, this file and
+# the `pypi` environment as a trusted publisher of `amorphgen`
+# (CONTRIBUTING.md, "Releases").
+#
+# Runs when a GitHub release is published, or by hand for an existing tag
+# (Actions > Publish to PyPI > Run workflow), e.g. one released before this
+# workflow existed.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v1.1.0"
+        required: true
+
+# One upload per tag at a time; a second run waits instead of racing.
+concurrency:
+  group: publish-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+    - name: Check the tag
+      run: |
+        if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+          echo "::error::'$TAG' is not a release tag like v1.1.0 or v1.2.0rc1"
+          exit 1
+        fi
+
+    - uses: actions/checkout@v7
+      with:
+        ref: refs/tags/${{ env.TAG }}
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Build the sdist and wheel
+      run: |
+        python -m pip install --upgrade pip build twine
+        python -m build
+        twine check --strict dist/*
+
+    # The tag names the version on PyPI's page and in the release notes; a
+    # package built with another version must not go up under it.
+    - name: Check the package version is the tag's
+      run: |
+        version="${TAG#v}"
+        ls dist/
+        test -f "dist/amorphgen-${version}.tar.gz"
+        test -f "dist/amorphgen-${version}-py3-none-any.whl"
+        test "$(ls dist | wc -l)" -eq 2
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Add required reviewers to this environment (Settings > Environments >
+    # pypi) to approve each upload by hand.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/amorphgen/
+    permissions:
+      id-token: write          # the OIDC token PyPI checks; nothing else
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: dist
+        path: dist/
+
+    # Also uploads signed provenance (PEP 740 attestations) for each file.
+    - name: Upload to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
