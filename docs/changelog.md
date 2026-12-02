@@ -15,6 +15,15 @@
   alone reset the optimiser, step limit and cell filter to their defaults
   (a fixed-cell relax became a cubic cell relax). Stage 7 now merges
   `final_opt` over `opt`, as the ASE engine does (#90).
+- torch-sim batch quench resume reused a finished chunk's random stream. A
+  chunk's seed came from its position among the unfinished runs, so after
+  chunk 0 completed, the resumed chunk 1 drew chunk 0's initial velocities
+  and Langevin noise (identical inputs gave identical structures). The seed
+  now comes from the number that names the chunk's first run directory, so it
+  survives a resume, a changed `batch_size` and a resume given only the
+  unfinished inputs. Seeded runs with more than one chunk therefore draw
+  different velocities and noise for chunks after the first than v1.0.0
+  did (#87).
 
 ## v1.0.0 (2026-11-13)
 

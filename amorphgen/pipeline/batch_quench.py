@@ -57,6 +57,13 @@ def _run_seed_index(snap_file: str, loop_idx: int, explicit=None) -> int:
     return scoped_run_index(local)
 
 
+def _run_number(snap_file: str, fallback_idx: int) -> int:
+    """The number that names a snapshot's run directory (see :func:`_run_dir_name`)."""
+    base = os.path.splitext(os.path.basename(snap_file))[0]
+    m = re.match(r"snapshot[_-]?(\d+)", base)
+    return int(m.group(1)) if m else fallback_idx
+
+
 def _run_dir_name(snap_file: str, fallback_idx: int) -> str:
     """Pick a self-documenting run-dir name from a snapshot filename.
 
@@ -64,11 +71,7 @@ def _run_dir_name(snap_file: str, fallback_idx: int) -> str:
     If no leading ``snapshot_NNNN`` index is parseable, fall back to
     ``run_{fallback_idx:04d}`` so the loop's enumerate index is preserved.
     """
-    base = os.path.splitext(os.path.basename(snap_file))[0]
-    m = re.match(r"snapshot[_-]?(\d+)", base)
-    if m:
-        return f"run_{int(m.group(1)):04d}"
-    return f"run_{fallback_idx:04d}"
+    return f"run_{_run_number(snap_file, fallback_idx):04d}"
 
 from ..utils import get_calculator, merge_config
 from ..configs import DEFAULT_CONFIG
@@ -325,15 +328,16 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
                  if _explicit is not None else run_index_for(cfg))
     batch_size = batch_size or (cfg.get("opt", {}) or {}).get("batch_size") or "auto"
 
-    runs = []                      # (run_dir, snapshot_file)
+    runs = []                      # (run_dir, snapshot_file, run number)
     finals = []
     for i, f in enumerate(snapshot_files):
+        number = _run_number(f, fallback_idx=i)
         run_dir = os.path.join(work_dir, _run_dir_name(f, fallback_idx=i))
         final = os.path.join(run_dir, "final_amorphous.xyz")
         if resume and os.path.isfile(final):
             finals.append(final)
             continue
-        runs.append((run_dir, f))
+        runs.append((run_dir, f, number))
     if resume and finals:
         print(f"  [Resume] {len(finals)} run(s) already complete, {len(runs)} to do")
     if not runs:
@@ -364,7 +368,7 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
         print(f"  [Resume] chunk size {batch_size} taken from {size_file}")
     if str(batch_size).lower() == "auto":
         from ..utils.torchsim_engine import estimate_batch_size
-        batch_size = estimate_batch_size(model, [read(f) for _, f in runs[:4]], fraction=0.5,
+        batch_size = estimate_batch_size(model, [read(f) for _, f, _ in runs[:4]], fraction=0.5,
                                          md=True, fallback=16, safety=cfg.get("safety"),
                                          repulsive_core=cfg.get("repulsive_core"))
     batch_size = int(batch_size)
@@ -376,9 +380,12 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
 
     for c0 in range(0, len(runs), batch_size):
         chunk = runs[c0:c0 + batch_size]
-        ci = c0 // batch_size                   # chunk index: part of the noise seed
-        dirs = [d for d, _ in chunk]
-        atoms = [read(f) for _, f in chunk]
+        # The chunk's noise stream is keyed by the number that names its first
+        # run directory, the identity resume goes by. Its position among the
+        # unfinished runs would repeat a finished chunk's stream on resume (#87).
+        stream = chunk[0][2]
+        dirs = [d for d, _, _ in chunk]
+        atoms = [read(f) for _, f, _ in chunk]
         if len(runs) > batch_size:
             print(f"  [torch-sim] chunk {c0 // batch_size + 1}/{(len(runs) + batch_size - 1) // batch_size}")
 
@@ -435,7 +442,7 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
             atoms = batch_nvt(
                 atoms, model, temperatures, n - done, timestep_fs=dt,
                 friction=float(c.get("friction", 0.01)), seed=seed,
-                stage=stage, tag=ci * 1_000_000 + done, run_index=job_index,
+                stage=stage, tag=stream * 1_000_000 + done, run_index=job_index,
                 writers=ws, safety=cfg.get("safety"),
                 repulsive_core=cfg.get("repulsive_core"))
             diagnose_stage()

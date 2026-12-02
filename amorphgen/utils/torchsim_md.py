@@ -100,7 +100,7 @@ def batch_nvt(atoms_list, model, temperatures, n_steps: int, timestep_fs: float 
     friction : float
         Langevin friction in 1/fs (AmorphGen convention; 0.01 = ASE default).
     tag : int
-        Extra seed component (chunk index, resume offset) so every batch of a
+        Extra seed component (chunk identity, resume offset) so every batch of a
         run and every resumed block gets its own noise stream.
     run_index : int
         The job's banded run index (`utils.common.run_index_for`), so two SLURM
