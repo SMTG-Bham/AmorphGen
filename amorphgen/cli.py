@@ -2654,7 +2654,7 @@ def _main():
         # If still None, generate_random will auto-detect from composition
 
         # dmax_factor: CLI > YAML > default (1.5)
-        if args.dmax_factor == 1.5 and "dmax_factor" in rg_cfg:
+        if not _typed("--dmax-factor") and "dmax_factor" in rg_cfg:
             args.dmax_factor = rg_cfg["dmax_factor"]
 
         # cell_filter: CLI > YAML random_gen > explicit YAML opt > "cubic"
@@ -2666,7 +2666,7 @@ def _main():
         # stress guard tell users to set a value their YAML already had.
         ff_default = parser.get_default("cell_filter")
         cell_filter = args.cell_filter
-        if cell_filter == ff_default:
+        if not _typed("-C", "--cell-filter"):
             opt_cf = None
             if isinstance(override, dict) and isinstance(override.get("opt"), dict):
                 opt_cf = override["opt"].get("cell_filter")

@@ -246,10 +246,12 @@ def _load_mace(model: str, device: str, model_path: str | None = None,
     # Multi-head models (mace-mh-*) bundle several functionals in one file and
     # require a `head` to pick which one. Accept a `model:head` syntax, e.g.
     # 'mace-mh-1:omat_pbe'. Guard on '://' so raw URLs aren't split on their
-    # scheme colon. An explicit head=... kwarg takes precedence.
+    # scheme colon. The suffix always comes off the name; an explicit head=...
+    # kwarg then takes precedence over it.
     head = kwargs.pop("head", None)
-    if head is None and ":" in model and "://" not in model:
-        model, head = model.split(":", 1)
+    if ":" in model and "://" not in model:
+        model, suffix = model.split(":", 1)
+        head = suffix if head is None else head
     if head is not None:
         kwargs["head"] = head
 

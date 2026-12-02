@@ -24,6 +24,18 @@
   unfinished inputs. Seeded runs with more than one chunk therefore draw
   different velocities and noise for chunks after the first than v1.0.0
   did (#87).
+- `--random-gen`: a typed `-C FrechetCellFilter` or `--dmax-factor 1.5` lost
+  to the YAML `random_gen` block (or, for `-C`, to the cubic default) because
+  the value equalled the parser default. A typed flag now always wins (#70).
+- The legacy `mace_model` key had no effect in `MeltQuenchPipeline`, because
+  the default config always supplies `model`. It now selects the model when
+  the caller does not also give `model` (#70).
+- MACE: `model="mace-mh-1:omat_pbe"` with an explicit `head=` passed the
+  whole `mace-mh-1:omat_pbe` name to the model registry, which failed. The
+  `:head` suffix is now always split off and the explicit head wins (#70).
+- `BuckinghamCalculator` with Ewald Coulomb on a structure without a cell
+  raised ASE's "0 lattice vectors" error instead of the advice to use
+  `coulomb_method='wolf'`; the check now runs first, before the pair sum (#70).
 
 ## v1.0.0 (2026-11-13)
 
