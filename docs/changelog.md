@@ -62,6 +62,30 @@
   With `make_plots=True`, `convergence_report` now labels its RDF windows and
   CN-vs-time points with the supplied `time_ps` (both functions and
   `plot_cn_vs_time` take `time_ps`) (#69).
+- Voronoi analysis ignored `pbc`: it imaged every cell vector, so a slab
+  with no vacuum (zero-length z vector) gave 6-faced cells, and a duplicated
+  atom was counted as a `(0,0,0,0)` polyhedron. Images now follow `pbc` (the
+  middle layer of a three-layer fcc(111) slab is a rhombic dodecahedron, as
+  in the bulk). A structure with coincident atoms or a zero-length or
+  linearly dependent periodic vector is skipped with a warning, and one with
+  no bounded cell (a molecule) warns (#72).
+- A per-pair cutoff (`{"default": 2.0, "Si-Si": 2.5}`, or `auto,In-O=2.6`)
+  on an ensemble of mixed compositions covered only the first frame's pairs,
+  so a pair seen only in later frames was treated as not bonded. The table
+  now covers the species of every frame; with an `auto` or `auto-rdf` base,
+  such a pair takes the automatic cutoff of the first composition that has
+  it (#72).
+- The `rmax` limit (the automatic value and the warning) used the cell vector
+  lengths, which a skewed cell can exceed: cell vectors of 12, 11.7 and 12 Å
+  held a 4.1 Å lattice vector, and `g(r)` showed a self-image peak with no
+  warning. It is now half the shortest lattice vector of the reduced cell.
+  Orthogonal cells are unchanged (#72).
+- Direct S(q) on a structure without a 3D cell (a molecule) or with no atoms
+  raised a NumPy error; it now raises a `ValueError` naming the structure.
+  `compute_vibrational_dos` with a vanishing `sigma` returned `inf` instead of
+  raising; cutoff robustness on an empty structure warned under NumPy 1.24;
+  the connectivity report of several structures without cation sites left out
+  its "SEM/t interval unavailable" line (#72).
 
 ## v1.0.0 (2026-11-13)
 

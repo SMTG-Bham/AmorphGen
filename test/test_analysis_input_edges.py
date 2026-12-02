@@ -73,7 +73,8 @@ def test_failed_tessellation_warns_and_keeps_other_structures():
 
 def test_unbounded_cells_of_a_cell_free_molecule_are_not_counted():
     molecule = Atoms("Cu4", positions=[[0, 0, 0], [1.8, 0, 0], [0, 1.8, 0], [1, 1, 1.8]])
-    result = compute_voronoi([molecule])
+    with pytest.warns(UserWarning, match="no bounded cell"):
+        result = compute_voronoi([molecule])
     assert result["per_structure"][0]["tessellation_succeeded"] is True
     assert result["total_atoms"] == 0 and result["distribution"] == {}
     assert result["per_structure"][0]["mean_faces"] is None

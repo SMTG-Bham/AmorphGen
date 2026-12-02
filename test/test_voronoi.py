@@ -17,7 +17,8 @@ from amorphgen.analysis.voronoi import compute_voronoi
 ])
 def test_central_faces_count_both_endpoints_and_exclude_invalid_geometry(
         monkeypatch, element, expected):
-    atoms = Atoms("SiOSiOSi", positions=np.zeros((5, 3)), cell=[5, 5, 5], pbc=True)
+    # distinct positions: coincident atoms are rejected before tessellation
+    atoms = Atoms("SiOSiOSi", positions=[[k, 0, 0] for k in range(5)], cell=[5, 5, 5], pbc=True)
     # The home cell occupies points 65..69 in the 27-image tessellation.
     point_region = np.zeros(27 * len(atoms), dtype=int)
     point_region[65:70] = np.arange(5)
