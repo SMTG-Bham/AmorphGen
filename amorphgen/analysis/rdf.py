@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .cutoff import check_rmax
+from .cutoff import check_rmax, half_lattice_vector
 from ._rdf_kernel import raw_frame_rdfs
 from .uncertainty import summarize_structures
 
@@ -58,8 +58,7 @@ def _gaussian_smear(r, g_r, sigma):
 def _shared_rmax(atoms_list, rmax):
     """Use one histogram grid, including for unequal simulation cells."""
     if rmax is None:
-        rmax = float(np.floor(min(min(a.cell.lengths()) / 2
-                                  for a in atoms_list) * 10) / 10)
+        rmax = float(np.floor(min(half_lattice_vector(a) for a in atoms_list) * 10) / 10)
     check_rmax(atoms_list, rmax)
     return rmax
 
@@ -470,6 +469,14 @@ def compute_structure_factor_direct(atoms_list, qmax=15.0, nq=300,
                             confidence, n_bootstrap, seed)
         out["n_per_bin"] = []
         return out
+    for index, atoms in enumerate(atoms_list):
+        if not len(atoms):
+            raise ValueError(f"direct S(q): structure {index} has no atoms")
+        if atoms.cell.rank < 3 or abs(atoms.cell.volume) <= 0:
+            raise ValueError(
+                f"direct S(q): structure {index} has no 3D cell to take the "
+                "reciprocal lattice of (a cell-free molecule?); the "
+                "reciprocal-lattice sum needs three lattice vectors")
     frames = [_compute_structure_factor_direct_single(
         [a], qmax=qmax, nq=nq, weighting=weighting, q_batch=q_batch,
         sigma_q=sigma_q, partials=partials) for a in atoms_list]

@@ -301,15 +301,19 @@ class TestPhase3:
             return [int(l.split()[0]) for l in fh if l.strip() and l.split()[0].isdigit()]
 
     def test_frame_level_resume_continues_from_common_frame(self, tmp_path, capsys):
-        run_torchsim, src, cfg, w = self._stage4_runs(tmp_path)
-        run_torchsim(src, cfg_override=cfg, work_dir=w, stages=[4], batch_size=2)
+        # the resume must keep the protocol (#88), so run it whole and cut the
+        # files back to a kill inside stage 4, before its end file was written
+        run_torchsim, src, cfg, w = self._stage4_runs(tmp_path, steps=500)
+        run_torchsim(src, cfg_override=cfg, work_dir=w, stages=[4, 5, 7], batch_size=2)
         r0, r1 = (os.path.join(w, f"run_000{k}") for k in range(2))
-        for r in (r0, r1):                                   # "killed" before the stage end file was written
-            os.remove(os.path.join(r, "final_amorphous.xyz")); os.remove(os.path.join(r, "stage4_eq.xyz"))
-        fr = read(os.path.join(r1, "stage4_eq_traj.xyz"), index=":")   # run 1 only reached 200 steps
-        write(os.path.join(r1, "stage4_eq_traj.xyz"), fr[:2], format="extxyz")
+        for r, frames in ((r0, 3), (r1, 2)):                 # run 1 only reached 200 steps
+            for f in os.listdir(r):
+                if f.startswith(("stage5", "stage7", "final_amorphous")) or f == "stage4_eq.xyz":
+                    os.remove(os.path.join(r, f))
+            fr = read(os.path.join(r, "stage4_eq_traj.xyz"), index=":")
+            write(os.path.join(r, "stage4_eq_traj.xyz"), fr[:frames], format="extxyz")
         frame2 = read(os.path.join(r0, "stage4_eq_traj.xyz"), index=1)
-        cfg["eq_high"]["steps"] = 500
+        capsys.readouterr()
         run_torchsim(src, cfg_override=cfg, work_dir=w, stages=[4, 5, 7], batch_size=2, resume=True)
         out = capsys.readouterr().out
         assert "[Stage 4] resuming from step 200/500" in out and "NVT 500 K, 300 steps" in out

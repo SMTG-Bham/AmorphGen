@@ -7,18 +7,31 @@ from collections import Counter
 from .uncertainty import summarize_structures
 
 
+# Atoms closer than this are one point to Qhull, which then gives the merged
+# copy no faces.
+_COINCIDENT_TOL = 1e-4      # Angstrom
+
+
 def compute_voronoi(atoms_list, element=None):
     """
     Voronoi tessellation analysis.
 
-    Computes Voronoi indices (n3, n4, n5, n6) for each atom.
+    Computes Voronoi indices (n3, n4, n5, n6) for each atom. Periodic images
+    are added along the periodic axes only (``atoms.pbc``), so atoms whose
+    cells reach an open surface are unbounded and not counted. A structure
+    with a zero-length or linearly dependent periodic cell vector, or with
+    coincident atoms, is excluded with a warning, as is one that tessellates
+    with no bounded cell.
     """
+    import itertools
+    import warnings
     from scipy.spatial import Voronoi as SciVoronoi
+    from scipy.spatial import cKDTree
 
     all_indices = []
     per_structure = []
 
-    for atoms in atoms_list:
+    for number, atoms in enumerate(atoms_list):
         frame_indices = []
         per_structure.append({"indices": frame_indices, "mean_faces": None,
                               "tessellation_succeeded": False})
@@ -26,26 +39,33 @@ def compute_voronoi(atoms_list, element=None):
         n = len(atoms)
         pos = atoms.get_positions()
         cell = np.array(atoms.get_cell())
+        pbc = np.asarray(atoms.pbc, dtype=bool)
 
-        # Create supercell images for PBC
-        images = []
-        for dx in [-1, 0, 1]:
-            for dy in [-1, 0, 1]:
-                for dz in [-1, 0, 1]:
-                    shift = dx * cell[0] + dy * cell[1] + dz * cell[2]
-                    images.append(pos + shift)
-        all_pos = np.vstack(images)
+        periodic = cell[pbc]
+        if len(periodic) and (np.any(np.linalg.norm(periodic, axis=1) < 1e-8)
+                              or np.linalg.matrix_rank(periodic) < len(periodic)):
+            warnings.warn(f"Voronoi: structure {number} ({n} atoms) has a zero-length "
+                          f"or linearly dependent periodic cell vector; skipped")
+            continue
+
+        # Images along the periodic axes only
+        shifts = list(itertools.product(*[(-1, 0, 1) if p else (0,) for p in pbc]))
+        all_pos = np.vstack([pos + np.asarray(shift) @ cell for shift in shifts])
+        if len(cKDTree(all_pos).query_pairs(_COINCIDENT_TOL)):
+            warnings.warn(f"Voronoi: structure {number} ({n} atoms) has coincident "
+                          f"atoms (closer than {_COINCIDENT_TOL} A, periodic images "
+                          f"included); skipped")
+            continue
 
         try:
             vor = SciVoronoi(all_pos)
         except Exception as exc:
-            import warnings
             warnings.warn(f"Voronoi tessellation failed for structure "
                           f"({len(atoms)} atoms): {exc}")
             continue
 
-        central_start = 13 * n
-        central_end = 14 * n
+        central_start = shifts.index((0, 0, 0)) * n
+        central_end = central_start + n
         per_structure[-1]["tessellation_succeeded"] = True
 
         # Each ridge is a face shared by its two endpoints. Accumulate the
@@ -81,6 +101,9 @@ def compute_voronoi(atoms_list, element=None):
             frame_indices.append(idx_tuple)
         if frame_indices:
             per_structure[-1]["mean_faces"] = float(np.mean([sum(i) for i in frame_indices]))
+        elif element is None:
+            warnings.warn(f"Voronoi: structure {number} ({n} atoms) has no bounded "
+                          f"cell (no periodic cell around it?)")
 
     distribution = Counter(all_indices)
     total = len(all_indices)

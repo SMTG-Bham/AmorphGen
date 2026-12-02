@@ -324,6 +324,14 @@ class BuckinghamCalculator(Calculator):
         # self term.
         use_ewald = self.coulomb and bool(self.charges) and \
             self.coulomb_method == "ewald"
+        # Checked before any pair work, and pbc and cell rank before the
+        # volume: ASE refuses a volume for a cell with fewer than 3 vectors.
+        if use_ewald and (not any(self.atoms.pbc) or self.atoms.cell.rank < 3
+                          or self.atoms.get_volume() <= 0):
+            raise ValueError(
+                "Ewald Coulomb needs a periodic cell (pbc=True, non-zero "
+                "volume); use coulomb_method='wolf' with a large cutoff "
+                "for an isolated cluster.")
         wolf_self = 0.0
         if self.coulomb and self.charges:
             q_atoms = np.array([self.charges.get(s, 0.0) for s in symbols])
@@ -351,11 +359,6 @@ class BuckinghamCalculator(Calculator):
             )
 
         if use_ewald:
-            if self.atoms.get_volume() <= 0 or not any(self.atoms.pbc):
-                raise ValueError(
-                    "Ewald Coulomb needs a periodic cell (pbc=True, non-zero "
-                    "volume); use coulomb_method='wolf' with a large cutoff "
-                    "for an isolated cluster.")
             e_rec, f_rec = self._ewald_reciprocal(
                 self.atoms.cell[:], self.atoms.get_positions(), q_atoms, alpha)
             energy += e_rec

@@ -1883,6 +1883,25 @@ def _balances(counts: dict, charges: dict) -> bool:
     return demand in reachable
 
 
+def is_anion_packing_pair(sym_a: str, sym_b: str, composition) -> bool:
+    """True when two different elements are both anions of the compound.
+
+    :func:`default_minsep` keeps such a pair (Cl-O in BiOCl, N-O in an
+    oxynitride, S-O in an oxysulfide) at anion packing distance, not at a
+    bond. Out of the compound, :func:`classify_bond` calls any two nonmetals
+    covalent, so it cannot tell this packing from the bond of a nonmetal
+    cation (P-O in a phosphate, S-O in a sulfate), and a hydrogenated network
+    (a-C:H) has no anions at all.
+
+    ``composition`` may be a mapping of counts (preferred) or a bare set of
+    symbols, in which case one of each is assumed.
+    """
+    if sym_a == sym_b or _hydrogenated_host(composition) is not None:
+        return False
+    centres = cation_nonmetals(composition)
+    return all(s in NONMETALS and s not in centres for s in (sym_a, sym_b))
+
+
 def anion_elements(composition) -> set:
     """Which elements act as ANIONS in this compound, decided by charge balance.
 
@@ -2147,6 +2166,8 @@ def format_auto_derive_summary(
             # (the C-C of a-C:H is its bond, as in a-C; that of a-SiC:H is
             # the anion packing of SiC)
             label = "anion-pack"
+        elif is_anion_packing_pair(a, b, composition):
+            label = "anion-pack"      # Cl-O of an oxyhalide
         else:
             # the classification default_minsep used; Δχ only where it is
             # the reason (not for the bond of a nonmetal cation, e.g. N-O)

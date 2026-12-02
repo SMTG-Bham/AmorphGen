@@ -387,6 +387,8 @@ def plot_density(ensembles: list[EnsembleSpec],
         ``(rho_lo, rho_hi)`` in g/cm³, drawn as a cap-bar at x=1. Pass
         ``None`` to hide the experiment column.
     """
+    if not ensembles:
+        raise ValueError("plot_density needs at least one ensemble")
     _assign_colours(ensembles)
     fig, ax = _figure(figsize=(5.0, 4.0))
     csv_rows = [["ensemble", "structure_index", "density_g_per_cm3"]]
@@ -489,8 +491,11 @@ def compare_ensembles(
     ``{prefix}_{descriptor}.pdf``,
     ``{prefix}_{descriptor}.csv``.
 
-    Skip any descriptor by passing ``None`` for its key arguments.
+    Skip the RDF, coordination or angle panel by passing ``None`` for its
+    key arguments; the density panel is always written.
     """
+    if not ensembles:
+        raise ValueError("compare_ensembles needs at least one ensemble")
     _assign_colours(ensembles)
     if rdf_pairs:
         plot_partial_rdf(ensembles, rdf_pairs, output_dir, prefix,
@@ -501,6 +506,5 @@ def compare_ensembles(
     if angle_keys:
         plot_bond_angles(ensembles, angle_keys, output_dir, prefix,
                          save_pdf=save_pdf)
-    if exp_density is not None or len(ensembles) >= 1:
-        plot_density(ensembles, exp_density, output_dir, prefix,
-                     exp_label=exp_label, save_pdf=save_pdf)
+    plot_density(ensembles, exp_density, output_dir, prefix,
+                 exp_label=exp_label, save_pdf=save_pdf)

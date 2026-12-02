@@ -38,6 +38,100 @@
   MACE calculator was created earlier in the same process (`--run-mace`).
 - Building the package no longer warns that `amorphgen.analysis.data` is
   missing from the packages configuration.
+- torch-sim batch quench through the Python API (`run_torchsim`): a partial
+  `final_opt` block replaced the whole `opt` block, so `final_opt: {fmax: ...}`
+  alone reset the optimiser, step limit and cell filter to their defaults
+  (a fixed-cell relax became a cubic cell relax). Stage 7 now merges
+  `final_opt` over `opt`, as the ASE engine does (#90, #93).
+- torch-sim batch quench resume reused a finished chunk's random stream. A
+  chunk's seed came from its position among the unfinished runs, so after
+  chunk 0 completed, the resumed chunk 1 drew chunk 0's initial velocities
+  and Langevin noise (identical inputs gave identical structures). The seed
+  now comes from the number that names the chunk's first run directory, so it
+  survives a resume, a changed `batch_size` and a resume given only the
+  unfinished inputs. Seeded runs with more than one chunk therefore draw
+  different velocities and noise for chunks after the first than v1.0.0
+  did (#87).
+- `--random-gen`: a typed `-C FrechetCellFilter` or `--dmax-factor 1.5` lost
+  to the YAML `random_gen` block (or, for `-C`, to the cubic default) because
+  the value equalled the parser default. A typed flag now always wins (#70).
+- The legacy `mace_model` key had no effect in `MeltQuenchPipeline`, because
+  the default config always supplies `model`. It now selects the model when
+  the caller does not also give `model` (#70).
+- MACE: `model="mace-mh-1:omat_pbe"` with an explicit `head=` passed the
+  whole `mace-mh-1:omat_pbe` name to the model registry, which failed. The
+  `:head` suffix is now always split off and the explicit head wins (#70).
+- `BuckinghamCalculator` with Ewald Coulomb on a structure without a cell
+  raised ASE's "0 lattice vectors" error instead of the advice to use
+  `coulomb_method='wolf'`; the check now runs first, before the pair sum (#70).
+- `--retry-mode reduce-minsep` softened only same-element floors: a pair of
+  two different anions (Cl-O in BiOCl, N-O in an oxynitride, O-S in an
+  oxysulfide) kept its full anion-packing floor, although the retry is meant
+  to soften every non-bonded pair. Such pairs are now softened too, and the
+  `[auto-derive]` line labels them `anion-pack` instead of `covalent`. Bonds
+  of a nonmetal cation (P-O, S-O) and the C-H of a-C:H are still kept (#71).
+- `plot(rdf_pairs=...)` and the `analysis: rdf_pairs` YAML key matched pairs
+  only in alphabetical order, so the documented `Si-O` silently dropped the
+  Si-O partial (only the total `g(r)` was written). Pairs now match in either
+  order and keep the requested spelling; a pair absent from the structure is
+  skipped with a warning. A convergence tolerance on `rdf.O-Si` and an
+  `rdf_pairs` entry `Si-O` are now one descriptor, not two (#69).
+- `per_structure_summary()` raised `TypeError` on a structure whose
+  `info["energy"]` is `None`; that now counts as missing, as in
+  `energy_ranking()` (#69).
+- `compare_ensembles([])` raised `IndexError`; an empty ensemble list now
+  raises a clear `ValueError`. The docstring now says the density panel is
+  always written (#69).
+- `plot_block_averages` raised `IndexError` with too few frames or a
+  non-finite energy; it now draws an "insufficient data" verdict (#69).
+- `plot_rdf_time_windows` with fewer frames than windows divided by zero and
+  drew all-NaN curves; it now uses one frame per window, and the last window
+  keeps the trailing `n_frames % n_windows` frames instead of dropping them.
+  With `make_plots=True`, `convergence_report` now labels its RDF windows and
+  CN-vs-time points with the supplied `time_ps` (both functions and
+  `plot_cn_vs_time` take `time_ps`) (#69).
+- Voronoi analysis ignored `pbc`: it imaged every cell vector, so a slab
+  with no vacuum (zero-length z vector) gave 6-faced cells, and a duplicated
+  atom was counted as a `(0,0,0,0)` polyhedron. Images now follow `pbc` (the
+  middle layer of a three-layer fcc(111) slab is a rhombic dodecahedron, as
+  in the bulk). A structure with coincident atoms or a zero-length or
+  linearly dependent periodic vector is skipped with a warning, and one with
+  no bounded cell (a molecule) warns (#72).
+- A per-pair cutoff (`{"default": 2.0, "Si-Si": 2.5}`, or `auto,In-O=2.6`)
+  on an ensemble of mixed compositions covered only the first frame's pairs,
+  so a pair seen only in later frames was treated as not bonded. The table
+  now covers the species of every frame; with an `auto` or `auto-rdf` base,
+  such a pair takes the automatic cutoff of the first composition that has
+  it (#72).
+- The `rmax` limit (the automatic value and the warning) used the cell vector
+  lengths, which a skewed cell can exceed: cell vectors of 12, 11.7 and 12 Å
+  held a 4.1 Å lattice vector, and `g(r)` showed a self-image peak with no
+  warning. It is now half the shortest lattice vector of the reduced cell.
+  Orthogonal cells are unchanged (#72).
+- Direct S(q) on a structure without a 3D cell (a molecule) or with no atoms
+  raised a NumPy error; it now raises a `ValueError` naming the structure.
+  `compute_vibrational_dos` with a vanishing `sigma` returned `inf` instead of
+  raising; cutoff robustness on an empty structure warned under NumPy 1.24;
+  the connectivity report of several structures without cation sites left out
+  its "SEM/t interval unavailable" line (#72).
+- Batch quench resume (`--resume`, both engines) took an existing
+  `final_amorphous.xyz` or trajectory as proof the run was done, so a run
+  resumed with a changed input, setting or model silently returned the old
+  result (a Cu input swapped for Ag still returned Cu). Each run directory now
+  keeps a `batch_resume.json` with the input file's hash, the settings of the
+  requested stages, the seed and run index, the precision and guards, and the
+  model (name and file hash, or the class of a calculator passed in). Every
+  run is checked before any starts, and a mismatch stops the resume, naming
+  what changed. A run from v1.0.0, which has no record, resumes unchecked
+  with a warning (#88).
+- Collecting a batch ensemble into an existing `final/` left the files of an
+  earlier, larger collection in place, and directory analysis then read them
+  (collecting two runs and then one analysed two structures). The collector
+  now lists what it writes in `final/collected_files.json` and, on the next
+  collection, deletes the files (and relaxation sidecars) it wrote before but
+  not this time: a smaller selection, other run indices, another format or
+  prefix. Files it did not write are kept, with a warning when they are named
+  like its own output (as a collection by v1.0.0 leaves them) (#89).
 
 ## v1.0.0 (2026-11-13)
 

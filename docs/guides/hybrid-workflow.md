@@ -36,8 +36,15 @@ tio2_hybrid/
 └── final/
     ├── hybrid_0000.vasp
     ├── ...
-    └── hybrid_0019.vasp
+    ├── hybrid_0019.vasp
+    └── collected_files.json  # what the last collection wrote
 ```
+
+`final/` holds only the latest collection, so analysing the directory sees
+exactly the current ensemble: collecting again with fewer runs, another
+`--format` or another prefix deletes the files an earlier collection wrote
+(listed in `collected_files.json`) that this one does not. Other files are
+left in place, with a warning if they are named like collected structures.
 
 For `snapshot_NNNN_*.xyz` inputs, the `run_NNNN/` index comes from the
 filename. Other filenames, including random-gen outputs, use their position
@@ -50,7 +57,7 @@ use `--batch-stages 4 5 6 7` for hybrid inputs.
 
 `--hybrid-ensemble` processes all inputs in the first matching format (`*.xyz`, `*.extxyz`, `*.vasp`, `*.cif`, then `POSCAR*`); `-n` and `--n-runs` do not limit this mode. Use a directory containing only the intended structures.
 
-With `--resume`, completed runs are skipped and interrupted MD continues from saved frames. Keep the input set, ordering and protocol unchanged when resuming; final files are collected again.
+With `--resume`, completed runs are skipped and interrupted MD continues from saved frames. Keep the input set, ordering and protocol unchanged when resuming (a changed input, stage setting, seed or model is refused, see the batch-quench guide); final files are collected again.
 
 ### Batched on a GPU with torch-sim
 
