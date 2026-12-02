@@ -116,20 +116,6 @@ def parse_md_log(logfile: str) -> dict:
     return {k: np.array(v) for k, v in data.items()}
 
 
-def _infer_log_interval_ps(log_data: dict) -> float | None:
-    """Infer time interval between log entries (ps), NOT the MD timestep.
-
-    The log interval = MD_timestep × print_interval (typically 100 steps).
-    This should NOT be used as the MD timestep.
-    """
-    t = log_data['time_ps']
-    if len(t) >= 2:
-        dt_ps = t[1] - t[0]
-        if dt_ps > 0:
-            return dt_ps
-    return None
-
-
 def running_average(data: np.ndarray, window: int) -> np.ndarray:
     """Compute running average with given window size."""
     if window >= len(data):
@@ -152,6 +138,15 @@ def _sample_times(n_frames, timestep_fs, frame_stride, time_ps=None):
             or np.any(np.diff(times) <= 0)):
         raise ValueError("time_ps must contain one finite, strictly increasing time per frame")
     return times
+
+
+def _window_end_time(times, end, default_spacing):
+    """When the window of frames ``[start, end)`` ends: at the next frame, or
+    one frame spacing after the last frame for the final window."""
+    if end < len(times):
+        return float(times[end])
+    spacing = times[-1] - times[-2] if len(times) > 1 else default_spacing
+    return float(times[-1] + spacing)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -371,6 +366,21 @@ def plot_block_averages(source, n_blocks: int = 4,
     is_eq, bd = block_average_test(source, n_blocks, discard_fraction,
                                    n_atoms=n_atoms)
 
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(8, 4))
+    else:
+        fig = ax.get_figure()
+
+    if bd["status"] == "insufficient_data":
+        # too few frames for two per block, or a non-finite energy
+        ax.text(0.5, 0.5, "Insufficient data: needs at least 2 finite\n"
+                f"energies per block after discarding {discard_fraction:.0%}",
+                ha="center", va="center", transform=ax.transAxes)
+        ax.set_title("Block average test: INSUFFICIENT DATA", color="0.4",
+                     fontweight="bold")
+        ax.set_axis_off()
+        return fig, is_eq, bd
+
     if isinstance(source, str) and source.endswith('.log'):
         log_data = parse_md_log(source)
         n_total = len(log_data['Epot_eV'])
@@ -383,11 +393,6 @@ def plot_block_averages(source, n_blocks: int = 4,
     n_discard = int(n_total * discard_fraction)
     n_prod = n_total - n_discard
     block_size = n_prod // n_blocks
-
-    if ax is None:
-        fig, ax = plt.subplots(figsize=(8, 4))
-    else:
-        fig = ax.get_figure()
 
     dt_frame = timestep_fs * frame_stride / 1000   # ps per frame
     for i in range(n_blocks):
@@ -681,17 +686,29 @@ def _compute_partial_rdf_frame(atoms, p1: str, p2: str,
 def plot_rdf_time_windows(traj, pairs: list[tuple[str, str]] | None = None,
                           n_windows: int = 4, rmax: float = 4.0,
                           nbins: int = 100, timestep_fs: float = DEFAULT_TIMESTEP_FS,
-                          frame_stride: int = TRAJ_LOG_INTERVAL):
+                          frame_stride: int = TRAJ_LOG_INTERVAL, time_ps=None):
     """
     Overlay partial RDFs from different time windows.
 
     If the RDFs from all windows overlap, the structure is equilibrated.
+    The frames are split into ``n_windows`` consecutive windows of equal
+    length, the last one also taking the ``n_frames % n_windows`` trailing
+    frames; with fewer frames than windows, each frame is a window.
+    ``time_ps`` (one time per frame) labels the windows with the real frame
+    times instead of ``timestep_fs * frame_stride`` per frame.
     """
     import matplotlib.pyplot as plt
 
     frames = _load_trajectory(traj)
     n_frames = len(frames)
+    if n_frames == 0:
+        raise ValueError("plot_rdf_time_windows needs at least one frame")
+    if n_windows < 1:
+        raise ValueError("n_windows must be at least 1")
+    n_windows = min(n_windows, n_frames)
     window_size = n_frames // n_windows
+    times = _sample_times(n_frames, timestep_fs, frame_stride, time_ps)
+    spacing = timestep_fs * frame_stride / 1000
 
     if pairs is None:
         elements = sorted(set(frames[0].get_chemical_symbols()))
@@ -710,11 +727,11 @@ def plot_rdf_time_windows(traj, pairs: list[tuple[str, str]] | None = None,
         ax = axes[0, col]
         for w in range(n_windows):
             start = w * window_size
-            end = start + window_size
+            end = n_frames if w == n_windows - 1 else start + window_size
             window_frames = frames[start:end]
 
-            t_start = start * timestep_fs * frame_stride / 1000
-            t_end = end * timestep_fs * frame_stride / 1000
+            t_start = float(times[start])
+            t_end = _window_end_time(times, end, spacing)
 
             g_r = np.zeros(nbins)
             for atoms in window_frames:
@@ -743,13 +760,17 @@ def compute_cn_vs_time(traj, centre: str, neighbour: str,
                        cutoff: float | None = None,
                        window_size: int = 50,
                        timestep_fs: float = DEFAULT_TIMESTEP_FS,
-                       frame_stride: int = TRAJ_LOG_INTERVAL
+                       frame_stride: int = TRAJ_LOG_INTERVAL, time_ps=None
                        ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute average coordination number vs time using a sliding window.
+
+    ``time_ps`` (one time per frame) places the windows at the real frame
+    times instead of ``timestep_fs * frame_stride`` per frame.
     """
     frames = _load_trajectory(traj)
     n_frames = len(frames)
+    times = _sample_times(n_frames, timestep_fs, frame_stride, time_ps)
 
     if cutoff is None:
         from ase.data import covalent_radii, atomic_numbers
@@ -789,11 +810,12 @@ def compute_cn_vs_time(traj, centre: str, neighbour: str,
         start = i * window_size
         end = min(start + window_size, n_frames)
         block = cn_per_frame[start:end]
-        time_centres.append((start + end) / 2)
+        time_centres.append((times[start] + _window_end_time(
+            times, end, timestep_fs * frame_stride / 1000.0)) / 2)
         cn_avg.append(np.mean(block))
         cn_std.append(np.std(block))
 
-    time_centres_ps = np.array(time_centres) * timestep_fs * frame_stride / 1000.0
+    time_centres_ps = np.array(time_centres)
 
     return time_centres_ps, np.array(cn_avg), np.array(cn_std)
 
@@ -802,7 +824,7 @@ def plot_cn_vs_time(traj, pairs: list[tuple[str, str, float]],
                     cutoffs: list[float] | None = None,
                     window_size: int = 50,
                     timestep_fs: float = DEFAULT_TIMESTEP_FS, ax=None,
-                    frame_stride: int = TRAJ_LOG_INTERVAL):
+                    frame_stride: int = TRAJ_LOG_INTERVAL, time_ps=None):
     """
     Plot CN vs time for multiple centre-neighbour pairs.
 
@@ -827,7 +849,7 @@ def plot_cn_vs_time(traj, pairs: list[tuple[str, str, float]],
         t, cn_avg, cn_std = compute_cn_vs_time(
             traj, centre, neigh, cutoff=cutoff,
             window_size=window_size, timestep_fs=timestep_fs,
-            frame_stride=frame_stride,
+            frame_stride=frame_stride, time_ps=time_ps,
         )
         ax.errorbar(t, cn_avg, yerr=cn_std, fmt="o-", ms=4, capsize=3,
                     label=f"{centre}-{neigh} (expect {expected:.1f})")
@@ -1177,11 +1199,11 @@ def convergence_report(source, timestep_fs: float = DEFAULT_TIMESTEP_FS,
             store_figure(fig, "fig_msd", "msd")
             if n_frames >= 4:
                 fig = plot_rdf_time_windows(frames, pairs=pairs_rdf, rmax=rmax,
-                                            timestep_fs=timestep_fs, frame_stride=frame_stride)
+                                            time_ps=times)
                 store_figure(fig, "fig_rdf_windows", "rdf_windows")
             if pairs_cn:
                 fig = plot_cn_vs_time(frames, pairs_cn, cutoffs=cn_cutoffs,
-                                      timestep_fs=timestep_fs, frame_stride=frame_stride)
+                                      time_ps=times)
                 store_figure(fig, "fig_cn", "cn")
     if output_dir:
         with open(os.path.join(output_dir, f"{prefix}_report.txt"), "w") as handle:

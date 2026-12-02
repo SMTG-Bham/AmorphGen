@@ -42,6 +42,26 @@
   to soften every non-bonded pair. Such pairs are now softened too, and the
   `[auto-derive]` line labels them `anion-pack` instead of `covalent`. Bonds
   of a nonmetal cation (P-O, S-O) and the C-H of a-C:H are still kept (#71).
+- `plot(rdf_pairs=...)` and the `analysis: rdf_pairs` YAML key matched pairs
+  only in alphabetical order, so the documented `Si-O` silently dropped the
+  Si-O partial (only the total `g(r)` was written). Pairs now match in either
+  order and keep the requested spelling; a pair absent from the structure is
+  skipped with a warning. A convergence tolerance on `rdf.O-Si` and an
+  `rdf_pairs` entry `Si-O` are now one descriptor, not two (#69).
+- `per_structure_summary()` raised `TypeError` on a structure whose
+  `info["energy"]` is `None`; that now counts as missing, as in
+  `energy_ranking()` (#69).
+- `compare_ensembles([])` raised `IndexError`; an empty ensemble list now
+  raises a clear `ValueError`. The docstring now says the density panel is
+  always written (#69).
+- `plot_block_averages` raised `IndexError` with too few frames or a
+  non-finite energy; it now draws an "insufficient data" verdict (#69).
+- `plot_rdf_time_windows` with fewer frames than windows divided by zero and
+  drew all-NaN curves; it now uses one frame per window, and the last window
+  keeps the trailing `n_frames % n_windows` frames instead of dropping them.
+  With `make_plots=True`, `convergence_report` now labels its RDF windows and
+  CN-vs-time points with the supplied `time_ps` (both functions and
+  `plot_cn_vs_time` take `time_ps`) (#69).
 
 ## v1.0.0 (2026-11-13)
 

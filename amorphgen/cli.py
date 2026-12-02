@@ -2326,7 +2326,14 @@ def _main():
                 _collect_convergence_summaries(
                     convergence_descriptors, name, result.get("uncertainty"))
             rdf_names = {name for name in tolerances if name.startswith("rdf.")}
-            rdf_names.update(f"rdf.{pair}" for pair in (an_cfg.get("rdf_pairs") or []))
+            # an rdf_pairs entry is the same descriptor as a tolerance on
+            # the pair in the other order; the tolerance's name is kept
+            requested = {frozenset(name.removeprefix("rdf.").split("-"))
+                         for name in rdf_names}
+            for pair in an_cfg.get("rdf_pairs") or []:
+                if frozenset(str(pair).split("-")) not in requested:
+                    requested.add(frozenset(str(pair).split("-")))
+                    rdf_names.add(f"rdf.{pair}")
             if args.total_rdf or an_cfg.get("total_rdf", False):
                 rdf_names.add("rdf.total")
             angle_names = {name for name in tolerances
