@@ -214,7 +214,15 @@ Each field:
 | `minsep{pair:value class [Δχ=val]}` | Per-pair: bond class + Pauling Δχ (shown only when the ionic classification is at stake) + minsep value in Å |
 | `ρ=… g/cm³  L=… Å` | Auto-estimated mass density and cubic cell length |
 
-The line is grep-friendly: `grep "auto-derive" random_gen.log` retrieves it as a single line per generation run. Bond classes shown are `ionic`, `covalent`, `metallic`, `cation-cation` (a nonmetal cation and another cation, see "Nonmetal cations" above), and `anion-pack` (same-element anion pairs use a separate anion-packing scale factor, see "Bond-type classifier" above).
+The line is grep-friendly: `grep "auto-derive" random_gen.log` retrieves it as a single line per generation run. Bond classes shown are `ionic`, `covalent`, `metallic`, `cation-cation` (a nonmetal cation and another cation, see "Nonmetal cations" above), and `anion-pack` (two anions of the compound, same-element or not, such as O-O or the Cl-O of an oxyhalide, use a separate anion-packing scale factor, see "Bond-type classifier" above).
+
+### Speed: optional Numba
+
+Placement tries many candidate positions per atom, and dense or
+strongly constrained compositions reject most of them. With Numba installed
+(`pip install "amorphgen[numba]"`) this loop is compiled, which makes
+generation 2-50 times faster; a given seed gives the same structure with and
+without it.
 
 ## CLI examples
 
@@ -255,7 +263,7 @@ their own retry policies:
 | Mode | Cell | Minseps | Use when |
 |---|---|---|---|
 | `expand` (default) | cell edge grows 5% per retry (up to 4 retries) | requested floors; soft packing accepts 98.5% of them | the starting density may change during placement |
-| `reduce-minsep` | held fixed | same-element separations reduced 5% per retry (up to 4 retries, about 19% total); unlike-element cation–anion floors retained | density must stay fixed during placement |
+| `reduce-minsep` | held fixed | same-element and anion–anion separations reduced 5% per retry (up to 4 retries, about 19% total); unlike-element cation–anion floors retained | density must stay fixed during placement |
 | `none` | held fixed | requested floors retained | both cell and minimum separations must stay fixed; a stall raises an error |
 
 Same-element separations may represent bonds in elemental networks or alloys,

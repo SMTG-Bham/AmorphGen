@@ -102,7 +102,8 @@ def test_multi_input_collection_keeps_indices_and_legacy_outputs(tmp_path):
         snapshot_files=["snapshot_0007.xyz", "snapshot_0011.xyz"],
     )
 
-    assert sorted(p.name for p in final.iterdir()) == ["mq_0007.xyz", "mq_0011.xyz"]
+    assert sorted(p.name for p in final.iterdir()) == [
+        cli._COLLECTED_MANIFEST, "mq_0007.xyz", "mq_0011.xyz"]
     assert read(final / "mq_0011.xyz").get_chemical_formula() == "Ag4"
 
 

@@ -1230,7 +1230,7 @@ class StructureAnalyser:
             n_at = len(atoms)
             e_str = ""
             key, stored = stored_info_energy(atoms)
-            if key is not None:
+            if stored is not None:      # a stored None counts as missing
                 e = stored / n_at
                 all_energies.append(e)
                 e_str = f"{e:.4f}"
@@ -1319,7 +1319,9 @@ class StructureAnalyser:
         prefix : str
             Filename prefix (default "analysis").
         rdf_pairs : list of str, optional
-            Pairs to plot, e.g. ["Si-O", "O-O"]. If None, all pairs.
+            Pairs to plot, e.g. ["Si-O", "O-O"], in either element order;
+            each keeps its spelling in the legend and CSV. A pair absent
+            from the structure is skipped with a warning. If None, all pairs.
         rmax : float, optional
             Maximum radius for RDF. Auto-detected if None.
         save_csv : bool

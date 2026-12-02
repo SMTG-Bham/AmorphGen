@@ -17,7 +17,7 @@ amorphgen --batch-quench \
     --resume -o batch_run/
 ```
 
-The `--resume` flag skips runs containing `final_amorphous.xyz` (or the legacy `.extxyz` equivalent) and resumes interrupted MD from saved trajectory frames. Reuse the same inputs, configuration and selection when resuming.
+The `--resume` flag skips runs containing `final_amorphous.xyz` (or the legacy `.extxyz` equivalent) and resumes interrupted MD from saved trajectory frames. Reuse the same inputs, configuration and selection when resuming: each run directory keeps a `batch_resume.json` (the input file's hash, the settings of the requested stages, the seed and the model), and a resume stops before any run starts if one of them changed, naming what changed. A run directory from v1.0.0 has no such record and resumes unchecked, with a warning.
 
 `--n-runs` defaults to 20 and selects at most that many inputs. Use `--select uniform` (default) or `--select last`. A directory is searched in order for `*.xyz`, `*.extxyz`, `*.vasp`, `*.cif`, then `POSCAR*`; only the first matching format is used. Keep inputs in one format to avoid accidentally excluding files.
 

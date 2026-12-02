@@ -160,9 +160,12 @@ class MeltQuenchPipeline:
         self._calc_config = None
         os.makedirs(work_dir, exist_ok=True)
 
-        # Handle legacy "mace_model" key → "model"
-        if self.cfg.get("mace_model") and not self.cfg.get("model"):
-            self.cfg["model"] = self.cfg["mace_model"]
+        # Legacy "mace_model" key → "model". DEFAULT_CONFIG always supplies a
+        # model, so the override decides: the alias applies unless the caller
+        # also gave "model".
+        override = cfg_override or {}
+        if override.get("mace_model") and not override.get("model"):
+            self.cfg["model"] = override["mace_model"]
 
     # ─────────────────────────────────────────────────────────────────────────
 

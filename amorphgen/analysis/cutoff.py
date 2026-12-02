@@ -153,14 +153,33 @@ def auto_cutoff_rdf(atoms_list: list, rmax: float = 6.0,
     return cutoffs
 
 
+def half_lattice_vector(atoms) -> float:
+    """Half the shortest lattice vector, the largest radius within which no
+    atom meets its own periodic image.
+
+    For an orthogonal cell it is half the shortest cell vector. A skewed
+    cell can hold a shorter lattice vector than any of its own (cell vectors
+    of 12, 11.7 and 12 A whose difference is 4.1 A), and a sheared basis of a
+    cubic lattice has longer vectors than the cube but the same lattice, so
+    the cell is Minkowski-reduced first. A cell without volume falls back to
+    its vector lengths.
+    """
+    cell = np.asarray(atoms.cell, dtype=float)
+    if abs(np.linalg.det(cell)) <= 0:
+        return float(min(atoms.cell.lengths())) / 2
+    from ase.geometry import minkowski_reduce
+    reduced, _ = minkowski_reduce(cell)
+    return float(np.linalg.norm(reduced, axis=1).min()) / 2
+
+
 def check_rmax(atoms_list: list, rmax: float) -> None:
-    """Warn if rmax exceeds half the minimum cell length."""
+    """Warn if rmax exceeds half the shortest lattice vector."""
     for atoms in atoms_list:
-        half_cell = min(atoms.cell.lengths()) / 2
+        half_cell = half_lattice_vector(atoms)
         if rmax > half_cell:
             warnings.warn(
                 f"rmax={rmax:.1f} A exceeds half the shortest cell "
-                f"vector ({half_cell:.1f} A).",
+                f"(lattice) vector ({half_cell:.1f} A).",
                 stacklevel=4,
             )
             return
@@ -236,12 +255,27 @@ def resolve_cutoffs(atoms_list, spec):
         return float(spec), "fixed"
     overrides = {k: v for k, v in spec.items() if k != "default"}
     base = spec.get("default", "auto-rdf")
-    unique = sorted(set(atoms_list[0].get_chemical_symbols()))
+    # every frame's species: a pair seen only in a later frame of a mixed
+    # ensemble must not fall through as unbonded
+    unique = sorted({s for atoms in atoms_list for s in atoms.get_chemical_symbols()})
     pairs = [f"{a}-{b}" for i, a in enumerate(unique) for b in unique[i:]]
-    if base == "auto":
-        table, label = auto_cutoff_minsep(atoms_list), "auto (minsep)"
-    elif base == "auto-rdf":
-        table, label = auto_cutoff_rdf(atoms_list), "auto (RDF)"
+    if base in _BASE_MODES:
+        auto_table = auto_cutoff_minsep if base == "auto" else auto_cutoff_rdf
+        label = "auto (minsep)" if base == "auto" else "auto (RDF)"
+        table = auto_table(atoms_list)
+        # The auto tables come from the first frame's composition. A pair
+        # that first appears later takes the table of the first composition
+        # that has it, built from the frames of that composition.
+        for atoms in atoms_list:
+            species = set(atoms.get_chemical_symbols())
+            if not any(set(p.split("-")) <= species and p not in table
+                       and "-".join(reversed(p.split("-"))) not in table
+                       for p in pairs):
+                continue
+            formula = atoms.get_chemical_formula()
+            for pair, value in auto_table([a for a in atoms_list
+                                           if a.get_chemical_formula() == formula]).items():
+                table.setdefault(pair, value)
     else:
         table, label = {p: float(base) for p in pairs}, f"fixed {float(base):.2f} A"
     cutoffs = {}
