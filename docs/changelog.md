@@ -36,6 +36,12 @@
 - `BuckinghamCalculator` with Ewald Coulomb on a structure without a cell
   raised ASE's "0 lattice vectors" error instead of the advice to use
   `coulomb_method='wolf'`; the check now runs first, before the pair sum (#70).
+- `--retry-mode reduce-minsep` softened only same-element floors: a pair of
+  two different anions (Cl-O in BiOCl, N-O in an oxynitride, O-S in an
+  oxysulfide) kept its full anion-packing floor, although the retry is meant
+  to soften every non-bonded pair. Such pairs are now softened too, and the
+  `[auto-derive]` line labels them `anion-pack` instead of `covalent`. Bonds
+  of a nonmetal cation (P-O, S-O) and the C-H of a-C:H are still kept (#71).
 
 ## v1.0.0 (2026-11-13)
 

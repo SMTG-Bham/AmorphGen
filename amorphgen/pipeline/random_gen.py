@@ -49,6 +49,7 @@ from ..utils.radii import (
     estimate_cell_length as _estimate_cell_length,
     auto_target_cn as _auto_target_cn,
     format_auto_derive_summary as _format_auto_derive_summary,
+    is_anion_packing_pair as _is_anion_packing_pair,
     _hydrogenated_host,
 )
 
@@ -86,17 +87,15 @@ _MINSEP_REDUCE_FACTOR = 0.95     # "reduce-minsep": non-bonded minsep shrink per
 _RETRY_MODES = ("expand", "reduce-minsep", "none")
 
 
-def _reduce_nonbonded_minsep(minsep: dict, factor: float) -> dict:
+def _reduce_nonbonded_minsep(minsep: dict, factor: float, composition) -> dict:
     """Scale the NON-BONDED pair minseps (same-element and anion-anion) by
     *factor*, leaving cation-anion bond minseps untouched."""
     reduced = dict(minsep)
     for pair in reduced:
         s1, s2 = pair.split("-")
-        if s1 == s2:
-            reduced[pair] = reduced[pair] * factor
-        elif s1 in NONMETALS and s2 in NONMETALS and \
-                _classify_bond(s1, s2) not in ("covalent", "ionic"):
-            # anion-anion packing (O-O, Cl-Cl...) only; P-O, S-O, C-N are bonds
+        if s1 == s2 or _is_anion_packing_pair(s1, s2, composition):
+            # anion-anion packing (O-O, Cl-O...) only; P-O in a phosphate
+            # and S-O in a sulfate are bonds
             reduced[pair] = reduced[pair] * factor
     return reduced
 
@@ -980,7 +979,7 @@ def generate_random(
                     # (and therefore the density) stays exactly as requested.
                     new_L = L
                     new_minsep = _reduce_nonbonded_minsep(
-                        minsep, _MINSEP_REDUCE_FACTOR)
+                        minsep, _MINSEP_REDUCE_FACTOR, composition)
                     logger.warning(
                         "  [auto-retry:minsep] placement stalled at fixed "
                         "L=%.2f A (%d/%d placed); reducing non-bonded "
