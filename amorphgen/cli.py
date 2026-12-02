@@ -1569,6 +1569,10 @@ def _run_hybrid_ensemble(args, override: dict) -> None:
     print(bar)
 
 
+# What _collect_ensemble_final wrote into a final/ directory (#89)
+_COLLECTED_MANIFEST = "collected_files.json"
+
+
 def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
                             prefix: str, fmt_map: dict,
                             snapshot_files: list[str] | None = None,
@@ -1577,10 +1581,20 @@ def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
 
     Input filenames preserve the snapshot index of a flat output and restrict
     collection to the current batch. Torch-sim always uses run_NNNN directories.
+
+    ``final_dir`` must hold only the current ensemble, since directory
+    analysis reads every structure in it (#89). ``_COLLECTED_MANIFEST`` lists
+    what the collector wrote; files it wrote before that this collection does
+    not (a shrunk selection, another format or prefix) are deleted, with
+    their relaxation sidecars. Files the collector did not write are left
+    alone, with a warning if they look like its own output.
     """
     import glob as _glob
+    import json
+    import warnings
     from ase.io import read, write
     from .pipeline.batch_quench import _run_dir_name
+    from .utils.persistence import atomic_write_text
     from .utils.relaxation import read_relaxation_metadata, write_relaxation_metadata
 
     if output_format not in fmt_map:
@@ -1620,18 +1634,53 @@ def _collect_ensemble_final(quench_dir: str, final_dir: str, output_format: str,
         raise FileNotFoundError(f"No final batch outputs found in {quench_dir!r}.")
 
     os.makedirs(final_dir, exist_ok=True)
+    manifest = os.path.join(final_dir, _COLLECTED_MANIFEST)
+    previous = None
+    if os.path.isfile(manifest):
+        try:
+            with open(manifest) as fh:
+                previous = json.load(fh)["files"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"Cannot read {manifest}: {exc}") from exc
     n_collected = 0
+    written = []
     for name, src in runs:
         idx = name.removeprefix("run_")
         dest = os.path.join(final_dir, f"{prefix}_{idx}{ext}")
         atoms = read(src)
         read_relaxation_metadata(src, atoms)
+        sidecar = dest + ".relaxation.json"
+        if os.path.isfile(sidecar):
+            os.remove(sidecar)            # it described the file being replaced
         if ase_format == "vasp":
             write_sorted_vasp(dest, atoms)
         else:
             write(dest, atoms, format=ase_format)
         write_relaxation_metadata(dest, atoms)
+        written.append(os.path.basename(dest))
+        if os.path.isfile(sidecar):
+            written.append(os.path.basename(sidecar))
         n_collected += 1
+    if previous is not None:
+        stale = sorted(set(previous) - set(written))
+        for name in stale:
+            path = os.path.join(final_dir, os.path.basename(name))
+            if os.path.isfile(path):
+                os.remove(path)
+        if stale:
+            print(f"  Removed {len(stale)} file(s) of an earlier collection from {final_dir}/")
+    # what is left under this prefix was not written by the collector (or by
+    # one older than the manifest): keep it, but say analysis will read it
+    others = sorted(set(os.path.basename(f) for f in _glob.glob(
+        os.path.join(final_dir, f"{_glob.escape(prefix)}_*"))) - set(written))
+    if others:
+        warnings.warn(
+            f"{final_dir}/ also holds {', '.join(others[:5])}"
+            f"{' ...' if len(others) > 5 else ''}, which this collection did not write; "
+            f"analysing the directory will include them. Delete them or collect "
+            f"into an empty directory.", stacklevel=2)
+    atomic_write_text(manifest, json.dumps({"schema_version": 1, "files": written},
+                                           indent=2) + "\n")
     print(f"  Collected {n_collected} final structures -> {final_dir}/")
 
 

@@ -36,8 +36,15 @@ tio2_hybrid/
 └── final/
     ├── hybrid_0000.vasp
     ├── ...
-    └── hybrid_0019.vasp
+    ├── hybrid_0019.vasp
+    └── collected_files.json  # what the last collection wrote
 ```
+
+`final/` holds only the latest collection, so analysing the directory sees
+exactly the current ensemble: collecting again with fewer runs, another
+`--format` or another prefix deletes the files an earlier collection wrote
+(listed in `collected_files.json`) that this one does not. Other files are
+left in place, with a warning if they are named like collected structures.
 
 For `snapshot_NNNN_*.xyz` inputs, the `run_NNNN/` index comes from the
 filename. Other filenames, including random-gen outputs, use their position

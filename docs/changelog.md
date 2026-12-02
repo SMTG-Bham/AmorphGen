@@ -96,6 +96,14 @@
   run is checked before any starts, and a mismatch stops the resume, naming
   what changed. A run from v1.0.0, which has no record, resumes unchecked
   with a warning (#88).
+- Collecting a batch ensemble into an existing `final/` left the files of an
+  earlier, larger collection in place, and directory analysis then read them
+  (collecting two runs and then one analysed two structures). The collector
+  now lists what it writes in `final/collected_files.json` and, on the next
+  collection, deletes the files (and relaxation sidecars) it wrote before but
+  not this time: a smaller selection, other run indices, another format or
+  prefix. Files it did not write are kept, with a warning when they are named
+  like its own output (as a collection by v1.0.0 leaves them) (#89).
 
 ## v1.0.0 (2026-11-13)
 
