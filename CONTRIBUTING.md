@@ -119,7 +119,8 @@ separate jobs on every push and pull request to `main` and `dev`:
 The documentation builds with Sphinx warnings as errors (`docs.yml`), the
 conda environments in `build_tools/` are built and tested whenever they or
 `pyproject.toml` change (`conda.yml`), and a weekly canary relaxes a structure
-with CHGNet and SevenNet (`canary.yml`). The MACE tests (`--run-mace`) and the
+with CHGNet and SevenNet (`canary.yml`). Publishing a release uploads it to
+PyPI (`publish.yml`, see "Releases" below). The MACE tests (`--run-mace`) and the
 CUDA tests (`test/test_torchsim_gpu.py`) need a model download or a GPU and are
 run outside CI, before releases.
 
@@ -218,6 +219,29 @@ make -C docs html SPHINXOPTS="-W --keep-going"
 
 User-facing changes (new flags, new modes) should be reflected in the
 relevant guide (`docs/guides/*.md`).
+
+## Releases
+
+1. On a branch, set the version in `pyproject.toml` and
+   `amorphgen/__init__.py`, give the changelog's `## Unreleased` section the
+   version and date (`## v1.2.0 (YYYY-MM-DD)`), and set `version` and
+   `date-released` in `CITATION.cff` to match (`test/test_citation.py`
+   checks them). Merge it into `main` once CI passes.
+2. Tag the merge commit and push the tag:
+   `git tag -a v1.2.0 -m "AmorphGen 1.2.0" && git push origin v1.2.0`.
+3. Publish a GitHub release for the tag. Zenodo archives it and mints the
+   version's DOI, which can then be added to `CITATION.cff`.
+4. Publishing the release runs `publish.yml`, which builds the sdist and
+   wheel at the tag, checks that their version is the tag's, and uploads them
+   to PyPI with Trusted Publishing: no API token is involved. To publish a tag
+   that already has a release, run the workflow by hand (Actions > Publish to
+   PyPI > Run workflow) with the tag.
+
+Trusted Publishing needs a one-time setting on PyPI by an owner of the
+`amorphgen` project: under the project's Manage > Publishing page, add a
+GitHub publisher with owner `SMTG-Bham`, repository `AmorphGen`, workflow
+`publish.yml` and environment `pypi`. Required reviewers on the `pypi`
+environment (Settings > Environments) make every upload wait for approval.
 
 ## Project structure
 

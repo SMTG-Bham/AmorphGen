@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Releases go to PyPI from GitHub Actions (`publish.yml`) with Trusted
+  Publishing when a GitHub release is published, instead of a hand upload
+  with an API token; `CONTRIBUTING.md` lists the release steps.
+
 ## v1.1.0 (2026-12-02)
 
 ### Added
