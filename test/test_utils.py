@@ -286,6 +286,18 @@ class TestModelRegistry:
         assert any("CHGNet" in b for b in backends)
         assert any("SevenNet" in b for b in backends)
 
+    def test_mace_short_names_exist_upstream(self):
+        # mace_mp takes any other name for a local file, so a name missing
+        # upstream fails only when someone loads it. Names as of mace-torch 0.3.17.
+        upstream = {
+            "small", "medium", "large", "small-0b", "medium-0b", "small-0b2",
+            "medium-0b2", "large-0b2", "medium-0b3", "medium-mpa-0", "small-omat-0",
+            "medium-omat-0", "mace-matpes-pbe-0", "mace-matpes-r2scan-0", "mh-0", "mh-1",
+        }
+        short_names = {target for target in MACE_FOUNDATION_MODELS.values()
+                       if not target.startswith("https://")}
+        assert short_names <= upstream
+
     def test_default_model_in_registry(self):
         assert "mace-mpa-0" in MACE_FOUNDATION_MODELS
 

@@ -4,6 +4,8 @@ Requires mace-torch. The first run may download the foundation model. These
 small checks use CPU so the opt-in suite also works without a GPU.
 """
 
+from urllib.request import Request, urlopen
+
 import numpy as np
 import pytest
 from ase import Atoms
@@ -38,6 +40,24 @@ def test_mace_calculator_computes_energy_forces_and_stress(mace_calc):
     stress = atoms.get_stress()
     assert stress.shape == (6,)
     assert np.isfinite(stress).all()
+
+
+def test_registered_checkpoints_are_published():
+    """Every registered name leads to a file upstream serves (headers only)."""
+    foundations = pytest.importorskip("mace.calculators.foundations_models")
+    from amorphgen.utils.calculators import MACE_FOUNDATION_MODELS
+
+    missing = {}
+    for name, target in MACE_FOUNDATION_MODELS.items():
+        url = target if target.startswith("https://") else foundations.mace_mp_urls.get(target)
+        if url is None:
+            missing[name] = "not a mace_mp name"
+            continue
+        try:
+            urlopen(Request(url, method="HEAD"), timeout=60).close()
+        except OSError as exc:
+            missing[name] = str(exc)
+    assert missing == {}
 
 
 def test_stages_1_to_7_al(tmp_path, mace_calc):

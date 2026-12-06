@@ -111,6 +111,10 @@ def test_missing_pyace_is_a_backend_not_installed_error(monkeypatch, tmp_path):
     ("mace-mpa-0", "medium-mpa-0", None),
     ("MACE-OMAT-0", "medium-omat-0", None),
     ("mace-mh-1:omat_pbe", MACE_FOUNDATION_MODELS["mace-mh-1"], "omat_pbe"),
+    ("mace-mh-1:matpes_r2scan", MACE_FOUNDATION_MODELS["mace-mh-1"], "matpes_r2scan"),
+    ("mace-matpes-r2scan", "mace-matpes-r2scan-0", None),
+    ("mace-omol", MACE_FOUNDATION_MODELS["mace-omol"], "omol"),
+    ("MACE-OMOL:other", MACE_FOUNDATION_MODELS["mace-omol"], "other"),
 ])
 def test_mace_registry_names_reach_mace_mp(mace, model, resolved, head):
     with warnings.catch_warnings():
