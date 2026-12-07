@@ -28,19 +28,19 @@ LAMMPS backends.
 The following MACE foundation model names are registered by AmorphGen.
 Install the `mace` extra to use them; model weights may download on first use.
 Slash-separated sizes below represent separate keys (for example,
-`mace-mp-0b3-small`, `mace-mp-0b3-medium`, and `mace-mp-0b3-large`).
+`mace-mp-0b2-small`, `mace-mp-0b2-medium`, and `mace-mp-0b2-large`).
 
 | Key | Variant |
 |-----|---------|
 | `mace-mp-0a-small/medium/large` | MP-0a (initial release) |
-| `mace-mp-0b-small/medium/large` | MP-0b (improved pair repulsion) |
+| `mace-mp-0b-small/medium` | MP-0b (improved pair repulsion) |
 | `mace-mp-0b2-small/medium/large` | MP-0b2 (high-pressure stability) |
-| `mace-mp-0b3-small/medium/large` | MP-0b3 (fixed phonons) |
+| `mace-mp-0b3-medium` | MP-0b3 (fixed phonons) |
 | `mace-mpa-0`, `mace-mpa-0-medium` | MPA-0; AmorphGen default |
 | `mace-omat-0-small/medium`, `mace-omat-0` | OMAT-0; unsuffixed alias selects medium |
 | `mace-matpes-pbe`, `mace-matpes-r2scan` | MATPES models |
 | `mace-mh-0`, `mace-mh-1` | Multi-domain models |
-| `mace-omol` | Molecular model |
+| `mace-omol` | OMOL-0 extra-large; molecular model (ASL license) |
 
 ## CHGNet
 

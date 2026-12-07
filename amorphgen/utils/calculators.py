@@ -48,15 +48,12 @@ MACE_FOUNDATION_MODELS: dict[str, str] = {
     # ── MACE-MP-0b (improved pair repulsion) ─────────────────────────────────
     "mace-mp-0b-small":   "small-0b",
     "mace-mp-0b-medium":  "medium-0b",
-    "mace-mp-0b-large":   "large-0b",
     # ── MACE-MP-0b2 (high-pressure stability) ────────────────────────────────
     "mace-mp-0b2-small":  "small-0b2",
     "mace-mp-0b2-medium": "medium-0b2",
     "mace-mp-0b2-large":  "large-0b2",
     # ── MACE-MP-0b3 (fixed phonons vs 0b2) ───────────────────────────────────
-    "mace-mp-0b3-small":  "small-0b3",
     "mace-mp-0b3-medium": "medium-0b3",
-    "mace-mp-0b3-large":  "large-0b3",
     # ── MACE-MPA-0 (MPTrj + sAlex — recommended default) ────────────────────
     "mace-mpa-0":         "medium-mpa-0",
     "mace-mpa-0-medium":  "medium-mpa-0",
@@ -72,8 +69,8 @@ MACE_FOUNDATION_MODELS: dict[str, str] = {
     # ── MACE-MH (multi-domain: bulk + surface + molecule) ────────────────────
     "mace-mh-0":          "https://github.com/ACEsuit/mace-foundations/releases/download/mace_mh_1/mace-mh-0.model",
     "mace-mh-1":          "https://github.com/ACEsuit/mace-foundations/releases/download/mace_mh_1/mace-mh-1.model",
-    # ── MACE-OMOL (molecules) ────────────────────────────────────────────────
-    "mace-omol":          "https://github.com/ACEsuit/mace-foundations/releases/download/mace_omol_0/mace-omol-0-medium.model",
+    # ── MACE-OMOL (molecules, ASL license) ───────────────────────────────────
+    "mace-omol":          "https://github.com/ACEsuit/mace-foundations/releases/download/mace_omol_0/MACE-omol-0-extra-large-1024.model",
 }
 
 # ── CHGNet identifiers ───────────────────────────────────────────────────────
@@ -206,13 +203,10 @@ MODEL_DESCRIPTIONS: dict[str, str] = {
     "mace-mp-0a-large":   "MACE-MP-0a  large   | MPTrj | DFT PBE+U | initial release",
     "mace-mp-0b-small":   "MACE-MP-0b  small   | MPTrj | improved pair repulsion",
     "mace-mp-0b-medium":  "MACE-MP-0b  medium  | MPTrj | improved pair repulsion",
-    "mace-mp-0b-large":   "MACE-MP-0b  large   | MPTrj | improved pair repulsion",
     "mace-mp-0b2-small":  "MACE-MP-0b2 small   | MPTrj | improved high-pressure stability",
     "mace-mp-0b2-medium": "MACE-MP-0b2 medium  | MPTrj | improved high-pressure stability",
     "mace-mp-0b2-large":  "MACE-MP-0b2 large   | MPTrj | improved high-pressure stability",
-    "mace-mp-0b3-small":  "MACE-MP-0b3 small   | MPTrj | fixed phonons vs 0b2",
     "mace-mp-0b3-medium": "MACE-MP-0b3 medium  | MPTrj | fixed phonons vs 0b2",
-    "mace-mp-0b3-large":  "MACE-MP-0b3 large   | MPTrj | fixed phonons vs 0b2",
     "mace-mpa-0-medium":  "MACE-MPA-0  medium  | MPTrj+sAlex | ★ recommended default",
     "mace-omat-0-small":  "MACE-OMAT-0 small   | OMAT | excellent phonons | ASL license",
     "mace-omat-0-medium": "MACE-OMAT-0 medium  | OMAT | excellent phonons | ASL license",
@@ -220,7 +214,7 @@ MODEL_DESCRIPTIONS: dict[str, str] = {
     "mace-matpes-r2scan": "MACE-MATPES-r2SCAN  | MATPES-r2SCAN | better functional | ASL",
     "mace-mh-0":          "MACE-MH-0           | multi-domain bulk/surface/molecule",
     "mace-mh-1":          "MACE-MH-1           | multi-domain | ★ best cross-domain",
-    "mace-omol":          "MACE-OMOL-0         | OMOL | optimised for molecules",
+    "mace-omol":          "MACE-OMOL-0 x-large | OMOL | optimised for molecules | ASL license",
     # CHGNet
     "chgnet":             "CHGNet              | MPTrj | charge-informed | magnetic moments",
     # SevenNet
@@ -282,6 +276,10 @@ def _load_mace(model: str, device: str, model_path: str | None = None,
 
     # Resolve short-name → internal string / URL
     resolved = _ci_get(MACE_FOUNDATION_MODELS, model)
+
+    # mace_mp sets no head for OMOL; mace.calculators.mace_omol passes this one.
+    if head is None and resolved == MACE_FOUNDATION_MODELS["mace-omol"]:
+        head = kwargs["head"] = "omol"
 
     if os.path.isfile(resolved):
         # Local .model file

@@ -8,6 +8,16 @@
   Publishing when a GitHub release is published, instead of a hand upload
   with an API token; `CONTRIBUTING.md` lists the release steps.
 
+### Fixed
+
+- `mace-omol` loads the OMOL-0 extra-large checkpoint with its `omol` head.
+  It pointed at a medium checkpoint that upstream does not publish.
+
+### Removed
+
+- The MACE names `mace-mp-0b-large`, `mace-mp-0b3-small` and
+  `mace-mp-0b3-large`. Upstream publishes no such models, so they never loaded.
+
 ## v1.1.0 (2026-12-02)
 
 ### Added
