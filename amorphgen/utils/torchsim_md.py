@@ -76,11 +76,21 @@ class _RunWriter:
 def _step_unit_factor(key: str) -> float:
     """Unit factor torch-sim applies to a step kwarg of its nvt_langevin integrator.
 
-    ``ts.integrate`` applies ``INTEGRATOR_KWARG_UNITS`` only when the integrator is
-    given as an ``Integrator`` enum; a custom ``(init, step)`` pair receives the
-    kwargs raw.
+    ``ts.integrate`` converts unit-carrying kwargs (``gamma``: 1/ps to its
+    internal time unit) from what it knows about its own integrators; the
+    custom ``(init, step)`` pair used here receives them raw. torch-sim 0.6
+    keeps the factors in ``INTEGRATOR_KWARG_UNITS``; torch-sim 0.7 reads them
+    from the annotations of the step function.
     """
-    from torch_sim.integrators import INTEGRATOR_KWARG_UNITS, Integrator
+    try:                                    # torch-sim 0.6
+        from torch_sim.integrators import INTEGRATOR_KWARG_UNITS, Integrator
+    except ImportError:                     # torch-sim 0.7
+        import typing
+        from torch_sim.integrators.nvt import nvt_langevin_step
+        from torch_sim.units import unit_factor_from_annotation
+        hint = typing.get_type_hints(nvt_langevin_step, include_extras=True).get(key)
+        factor = unit_factor_from_annotation(hint)
+        return 1.0 if factor is None else float(factor)
     meta = INTEGRATOR_KWARG_UNITS.get(Integrator.nvt_langevin, {}).get(key)
     if meta is None:
         return 1.0
