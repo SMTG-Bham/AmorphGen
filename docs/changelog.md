@@ -16,6 +16,10 @@
 
 ### Fixed
 
+- Batched MD with `--engine torchsim` works with torch-sim 0.7. It stopped
+  with an `ImportError` before the first step, because the friction unit
+  factor was read from a table that torch-sim 0.7 removed; it is now read
+  from either version. Batched relaxation was not affected.
 - `mace-omol` loads the OMOL-0 extra-large checkpoint with its `omol` head.
   It pointed at a medium checkpoint that upstream does not publish.
 
