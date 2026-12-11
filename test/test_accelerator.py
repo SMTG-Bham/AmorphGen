@@ -154,6 +154,29 @@ class TestOptions:
 
 class TestStore:
 
+    def test_turbomace_export_is_reused_and_separates_model_heads(
+            self, store, model_file, monkeypatch):
+        calls = []
+
+        def export(command, **kwargs):
+            calls.append(command)
+            output = Path(command[command.index("--output") + 1])
+            output.write_bytes(b"tmace")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(subprocess, "run", export)
+        arguments = dict(model_path=str(model_file), flavour="turbomace", version="0.1.0")
+        pbe = prepare("mace-mh-1:omat_pbe", **arguments)
+        assert pbe.suffix == ".tmace" and pbe.parent == store / "turbomace-0.1.0"
+        assert pbe.read_bytes() == b"tmace"
+        assert prepare("mace-mh-1:omat_pbe", **arguments) == pbe
+        assert prepare("mace-mh-1:matpes_r2scan", **arguments) != pbe
+        assert len(calls) == 2
+        for command, head in zip(calls, ["omat_pbe", "matpes_r2scan"]):
+            assert command[1:3] == ["-m", "turbomace.export.cli"]
+            assert str(model_file) in command
+            assert command[command.index("--head") + 1] == head
+
     def test_stored_name(self):
         assert stored_name("mace-mpa-0", "abcdef0123456789", 1024, None) \
             == "mace-mpa-0__abcdef012345__1024.json"

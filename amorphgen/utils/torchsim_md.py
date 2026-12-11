@@ -135,7 +135,6 @@ def batch_nvt(atoms_list, model, temperatures, n_steps: int, timestep_fs: float 
     for atoms in atoms_list:
         clear_relaxation_metadata(atoms)
     guard = _TorchSafetyBridge(atoms_list, safety, f"torch-sim NVT stage {stage}")
-    model = guard.wrap_model(wrap_torch_model(model, repulsive_core))
     T_sched = np.asarray(temperatures, dtype=float)
     if T_sched.ndim == 0:
         T_sched = np.full(int(n_steps), float(T_sched))
@@ -147,7 +146,8 @@ def batch_nvt(atoms_list, model, temperatures, n_steps: int, timestep_fs: float 
     # initial state; momenta carried in from the Atoms if present, else sampled.
     # Seed the state's generator: it is what nvt_langevin_init (momenta) and
     # the Langevin step (noise) use.
-    state = guard.attach(ts.initialize_state(atoms_list, model.device, model.dtype))
+    state = guard.attach(ts.initialize_state(atoms_list, model.device, model.dtype), model)
+    model = guard.wrap_model(wrap_torch_model(model, repulsive_core))
     state.rng = _derive_seed(seed, stage, tag, run_index)
     kT0 = float(T_sched[0]) * 8.617330337217213e-05
     md = nvt_langevin_init(state, model, kT=kT0)

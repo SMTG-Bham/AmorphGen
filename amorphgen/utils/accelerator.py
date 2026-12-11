@@ -1,7 +1,7 @@
 """
 amorphgen.utils.accelerator
 ---------------------------
-Run MACE models through Symmetrix-XL without the user handling converted
+Run MACE models through Symmetrix-XL or TurboMACE without the user handling converted
 model files.
 
     amorphgen POSCAR --model mace-mpa-0 --accelerator symmetrix-xl
@@ -13,6 +13,7 @@ Accelerators
 ~~~~~~~~~~~~
 * ``none``          plain MACE (default)
 * ``symmetrix-xl``  bonan-group/symmetrix-xl
+* ``turbomace``     SMTG-Bham/TurboMACE (ASE and native torch-sim)
 * ``auto``          Symmetrix-XL when it is installed, else plain MACE
 
 The original Symmetrix (wcwitt/symmetrix) is not supported in this version.
@@ -24,6 +25,7 @@ Model store
 ``$AMORPHGEN_MODEL_STORE`` or ``~/.amorphgen/models``::
 
     symmetrix-xl-0.2.0/mace-mpa-0__<sha12>__1024.json
+    turbomace-0.1.0/mace-mpa-0__<sha12>.tmace
     index.json        # source hash, package, spline points, check results
 
 A stored file holds every element of the model. It is reused while the source
@@ -45,18 +47,21 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-ACCELERATORS = ("none", "auto", "symmetrix-xl")
-FLAVOURS = ("symmetrix-xl",)
+FLAVOURS = ("symmetrix-xl", "turbomace")
+ACCELERATORS = ("none", "auto", *FLAVOURS)
 # The original Symmetrix (wcwitt/symmetrix): same import name, not supported.
 ORIGINAL_SYMMETRIX = "symmetrix"
 DEFAULT_SPLINE_POINTS = 1024
 DEFAULT_TOLERANCE = 1.0        # meV/Angstrom, max force difference vs MACE
 
-# Constructor options Symmetrix-XL accepts (checked before any work).
+# Runtime tuning options common to the ASE and torch-sim adapters.
 FLAVOUR_OPTIONS = {
     "symmetrix-xl": {"metal", "execution_profile", "streamed_edges",
                      "allow_fixed_workspace", "neighbor_skin"},
+    "turbomace": {"radial", "spline_tol", "spline_mem_budget", "num_threads",
+                  "skin", "neighbor_backend"},
 }
 
 ACCELERATOR_KEYS = {"engine", "spline_points", "elements", "validate",
@@ -68,6 +73,7 @@ ACCELERATOR_KEYS = {"engine", "spline_points", "elements", "validate",
 # warning; the result stays checked against MACE and against single calls.
 TESTED_SERIES = {"symmetrix-xl": ("0.2",)}
 _INSTALL = {
+    "turbomace": 'pip install "amorphgen[turbomace,mace]"',
     "symmetrix-xl": 'pip install "symmetrix-xl[mace]>=0.2,<0.3"   (Linux x86-64 '
                     "wheels; build from source elsewhere)",
 }
@@ -131,6 +137,13 @@ class AcceleratorSettings:
             raise AcceleratorError(
                 f"accelerator must be one of {', '.join(ACCELERATORS)}; "
                 f"got '{settings.engine}'")
+        if settings.engine == "turbomace":
+            xl_keys = sorted(k for k in ("spline_points", "batch_max_atoms", "batch_skin")
+                             if value.get(k) is not None)
+            if xl_keys:
+                raise AcceleratorError(
+                    f"accelerator.{', '.join(xl_keys)} only applies to Symmetrix-XL. "
+                    "Use accelerator.options for TurboMACE settings.")
         if settings.elements is not None:
             settings.elements = sorted(set(settings.elements), key=_atomic_number)
         settings.options = dict(settings.options or {})
@@ -159,8 +172,7 @@ def _atomic_number(symbol: str) -> int:
 # ═════════════════════════════════════════════════════════════════════════════
 
 def installed_flavours() -> dict[str, str]:
-    """``{distribution: version}`` of the Symmetrix packages installed
-    (``symmetrix-xl``, and the unsupported original ``symmetrix``)."""
+    """Distribution versions of installed accelerators and original Symmetrix."""
     import importlib.metadata as metadata
     found = {}
     for name in (*FLAVOURS, ORIGINAL_SYMMETRIX):
@@ -174,12 +186,17 @@ def installed_flavours() -> dict[str, str]:
 def resolve_flavour(engine: str) -> tuple[str, str] | None:
     """The (flavour, version) to use for *engine*, or None for plain MACE.
 
-    ``auto`` uses Symmetrix-XL when it is installed and plain MACE otherwise;
-    ``symmetrix-xl`` by name must be installed.
+    ``auto`` uses Symmetrix-XL when it is installed and plain MACE otherwise.
+    Explicitly named accelerators must be installed.
     """
     if engine == "none":
         return None
     installed = installed_flavours()
+    if engine == "turbomace":
+        if engine in installed:
+            return engine, installed[engine]
+        raise AcceleratorError(
+            f"--accelerator turbomace requires TurboMACE. Install it with {_INSTALL[engine]}.")
     original = installed.get(ORIGINAL_SYMMETRIX)
     if "symmetrix-xl" in installed:
         if original:
@@ -202,11 +219,11 @@ def resolve_flavour(engine: str) -> tuple[str, str] | None:
 
 
 def check_options(flavour: str, options: dict, dtype: str) -> None:
-    """Refuse options that Symmetrix-XL does not accept."""
+    """Refuse constructor options the selected accelerator does not accept."""
     for key in options:
         if key in FLAVOUR_OPTIONS[flavour]:
             continue
-        if key == "use_kokkos":
+        if flavour == "symmetrix-xl" and key == "use_kokkos":
             raise AcceleratorError(
                 "accelerator option 'use_kokkos' is for the original Symmetrix, "
                 "which this version does not support; Symmetrix-XL selects its "
@@ -248,6 +265,7 @@ def source_model(model: str | None, model_path: str | None) -> tuple[Path, str]:
             raise FileNotFoundError(f"MACE model file not found: {model_path}")
         return path.resolve(), _label(path.name)
     from .calculators import MACE_FOUNDATION_MODELS, _ci_get
+    model = model or "mace-mpa-0"
     resolved = _ci_get(MACE_FOUNDATION_MODELS, model)
     if os.path.isfile(resolved):
         return Path(resolved).resolve(), _label(Path(resolved).name)
@@ -325,13 +343,17 @@ def _update_index(store: Path, key: str, entry: dict) -> None:
 # ═════════════════════════════════════════════════════════════════════════════
 
 def _converter_command(source: Path, output: Path, spline_points: int,
-                       head: str | None) -> list[str]:
+                       head: str | None, flavour: str) -> list[str]:
     # Run as a script, in a subprocess: it keeps the torch model out of this
     # process's memory. No element list: the export holds every element.
-    script = ("import sys; from symmetrix.cli.extract_mace import main; "
-              "sys.argv[0] = 'symmetrix_extract_mace'; main()")
-    command = [sys.executable, "-c", script, "--model", str(source),
-               "--num-spline-points", str(spline_points), "--output", str(output)]
+    if flavour == "turbomace":
+        command = [sys.executable, "-m", "turbomace.export.cli",
+                   str(source), "--output", str(output)]
+    else:
+        script = ("import sys; from symmetrix.cli.extract_mace import main; "
+                  "sys.argv[0] = 'symmetrix_extract_mace'; main()")
+        command = [sys.executable, "-c", script, "--model", str(source),
+                   "--num-spline-points", str(spline_points), "--output", str(output)]
     if head:
         command += ["--head", head]
     return command
@@ -343,11 +365,23 @@ def prepare(model: str | None = None, model_path: str | None = None, *,
             force: bool = False) -> Path:
     """Return the stored, converted file for this model, converting if needed."""
     name, head = split_head(model)
+    if flavour not in FLAVOURS:
+        raise AcceleratorError(f"Unknown accelerator '{flavour}'")
+    if flavour == "turbomace" and model_path is None and (name or "").lower() == "mace-omol":
+        head = head or "omol"
     source, label = source_model(name, model_path)
     sha = file_sha256(source)
     root = model_store(store)
     folder = root / f"{flavour}-{version}"
-    target = folder / stored_name(label, sha, spline_points, head)
+    if flavour == "turbomace":
+        if spline_points != DEFAULT_SPLINE_POINTS:
+            raise AcceleratorError("spline_points only applies to Symmetrix-XL")
+        head_tag = f"__{quote(head, safe='')}" if head else ""
+        target = folder / f"{label}__{sha[:12]}{head_tag}.tmace"
+        conversion_options = {}
+    else:
+        target = folder / stored_name(label, sha, spline_points, head)
+        conversion_options = {"spline_points": spline_points}
     key = f"{folder.name}/{target.name}"
 
     # A converted model is only read: no lock, so a store prepared by someone
@@ -367,9 +401,8 @@ def prepare(model: str | None = None, model_path: str | None = None, *,
             return target
         folder.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(f".{target.name}.{os.getpid()}.partial")
-        command = _converter_command(source, partial, spline_points, head)
-        print(f"[Accelerator] Converting {label} with {flavour} {version} "
-              f"({spline_points} spline points) ...")
+        command = _converter_command(source, partial, spline_points, head, flavour)
+        print(f"[Accelerator] Converting {label} with {flavour} {version} ...")
         start = time.perf_counter()
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode != 0 or not partial.is_file():
@@ -378,16 +411,21 @@ def prepare(model: str | None = None, model_path: str | None = None, *,
             raise AcceleratorError(
                 f"Converting {source} with {flavour} {version} failed "
                 f"(exit {result.returncode}):\n{tail}")
-        partial.replace(target)
+        size = partial.stat().st_size
+        try:
+            # Readers can use the target immediately after the rename. Publish its
+            # source hash first so a concurrent run always records provenance.
+            _update_index(root, key, {
+                "source": str(source), "source_sha256": sha, "label": label,
+                "flavour": flavour, "version": version, **conversion_options,
+                "head": head, "size_bytes": size,
+                "converted": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            })
+            partial.replace(target)
+        finally:
+            partial.unlink(missing_ok=True)
         seconds = time.perf_counter() - start
-        size_mb = target.stat().st_size / 2**20
-        print(f"[Accelerator] Saved {target} ({size_mb:.0f} MB, {seconds:.0f} s)")
-        _update_index(root, key, {
-            "source": str(source), "source_sha256": sha, "label": label,
-            "flavour": flavour, "version": version, "spline_points": spline_points,
-            "head": head, "size_bytes": target.stat().st_size,
-            "converted": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        })
+        print(f"[Accelerator] Saved {target} ({size / 2**20:.0f} MB, {seconds:.0f} s)")
     return target
 
 
@@ -470,14 +508,14 @@ def _require_passed(result: dict, tolerance: float) -> None:
     raise AcceleratorError(
         f"The accelerated model differs from MACE by "
         f"{result['max_dF_meV_per_A']:.3f} meV/A (tolerance {tolerance}). "
-        f"Raise accelerator.spline_points, or set accelerator.tolerance "
+        f"Check the model settings and precision, or set accelerator.tolerance "
         f"if this is expected (e.g. float32).")
 
 
 def validate(json_path: Path, calc, *, model: str | None, model_path: str | None,
              elements: list[str], dtype: str, tolerance: float,
              store: str | None = None, options: dict | None = None,
-             device: str | None = None) -> dict | None:
+             device: str | None = None, torchsim: bool = False) -> dict | None:
     """Compare *calc* with MACE (float64, CPU) once per stored file, dtype,
     element set and option set.
 
@@ -486,7 +524,9 @@ def validate(json_path: Path, calc, *, model: str | None, model_path: str | None
     """
     root = model_store(store)
     key = f"{json_path.parent.name}/{json_path.name}"
-    runtime = _runtime(device)
+    runtime = {"device": str(device)} if json_path.suffix == ".tmace" else _runtime(device)
+    if torchsim:
+        runtime["interface"] = "torchsim"
     check_key = _check_key(dtype, elements, options, runtime)
     previous = _read_index(root).get(key, {}).get(check_key)
     if previous is not None:
@@ -499,7 +539,18 @@ def validate(json_path: Path, calc, *, model: str | None, model_path: str | None
         mace_kwargs["head"] = head
     mace = _load_mace(name or "mace-mpa-0", device="cpu", model_path=model_path,
                       **mace_kwargs)
-    result = check_against_mace(calc, mace, test_structure(elements))
+    atoms = test_structure(elements)
+    if torchsim:
+        # Compare the native adapter itself, including its batched strain/stress convention.
+        import torch_sim as ts
+        from ase.calculators.singlepoint import SinglePointCalculator
+        state = ts.io.atoms_to_state([atoms], device=calc.device, dtype=calc.dtype)
+        predictions = calc.forward(state)   # bypass the first-use hook during the check
+        calc = SinglePointCalculator(
+            atoms, energy=predictions["energy"].item(),
+            forces=predictions["forces"].detach().cpu().numpy(),
+            stress=predictions["stress"][0].detach().cpu().numpy())
+    result = check_against_mace(calc, mace, atoms)
     result["tolerance_meV_per_A"] = tolerance
     result["passed"] = result["max_dF_meV_per_A"] <= tolerance
     result["runtime"] = runtime
@@ -544,6 +595,19 @@ def _validate_on_first_use(calc, check) -> None:
     calc.calculate = calculate
 
 
+def _validate_on_first_state(model, check) -> None:
+    """Defer the torch-sim comparison until the caller supplies its first batch."""
+    from ase.data import chemical_symbols
+
+    def pre_forward(module, args, kwargs):
+        state = args[0] if args else kwargs["state"]
+        numbers = sorted(state.atomic_numbers.unique().tolist())
+        check([chemical_symbols[z] for z in numbers])
+        hook.remove()  # a failed check keeps the hook and refuses a retry
+
+    hook = model.register_forward_pre_hook(pre_forward, with_kwargs=True)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # Fail-fast check (CLI gate) and entry point used by get_calculator
 # ═════════════════════════════════════════════════════════════════════════════
@@ -554,18 +618,16 @@ def require_accelerator(accelerator, *, backend: str, model: str | None,
     """Check the accelerator settings before any work starts.
 
     Raises :class:`AcceleratorError` for an unknown engine or key, an explicit
-    accelerator with a non-MACE model, Symmetrix-XL not installed, or an
+    accelerator with a non-MACE model, a missing package, or an
     option it does not accept.
     """
     settings = AcceleratorSettings.from_config(accelerator)
     if not settings.enabled:
         return
     if engine == "torchsim" and backend == "mace":
-        # torch-sim drives the batch; Symmetrix-XL can be its model (see
-        # torchsim_symmetrix). Anything else runs plain MACE, or is refused
-        # when the accelerator was asked for by name.
-        if torchsim_flavour(settings) is not None:
-            flavour, _ = resolve_flavour(settings.engine)
+        resolved = torchsim_flavour(settings)
+        if resolved is not None:
+            flavour, _ = resolved
             dtype = "float64" if default_dtype in (None, "auto") else default_dtype
             check_options(flavour, settings.options, dtype)
         return
@@ -591,8 +653,7 @@ def require_accelerator(accelerator, *, backend: str, model: str | None,
 def torchsim_flavour(settings: AcceleratorSettings) -> tuple[str, str] | None:
     """The package that evaluates the model under ``--engine torchsim``, or
     None for plain (PyTorch) MACE (no accelerator, or ``auto`` without
-    Symmetrix-XL). A batch is evaluated in one joined Symmetrix-XL call
-    (:mod:`amorphgen.utils.torchsim_symmetrix`)."""
+    Symmetrix-XL). TurboMACE supplies its own batched model interface."""
     if not settings.enabled:
         return None
     resolved = resolve_flavour(settings.engine)
@@ -603,11 +664,15 @@ def torchsim_flavour(settings: AcceleratorSettings) -> tuple[str, str] | None:
 
 def torchsim_model(accelerator, *, model: str | None, model_path: str | None,
                    dtype: str, device, torch_dtype):
-    """A torch-sim model that evaluates this MACE model with Symmetrix-XL, or
+    """A torch-sim model that evaluates this MACE model with the selected accelerator, or
     None when torch-sim should build its usual PyTorch MACE model."""
     settings = AcceleratorSettings.from_config(accelerator)
-    if torchsim_flavour(settings) is None:
+    resolved = torchsim_flavour(settings)
+    if resolved is None:
         return None
+    if resolved[0] == "turbomace":
+        return _build_accelerated(settings, resolved, model=model, model_path=model_path,
+                                  dtype=str(dtype), device=str(device), torchsim=True)
     calc = load_accelerated(settings, model=model, model_path=model_path,
                             dtype=str(dtype), device=str(device).split(":")[0])
     from .torchsim_symmetrix import symmetrix_torchsim_model
@@ -629,37 +694,62 @@ def load_accelerated(settings: AcceleratorSettings, *, model: str | None,
     resolved = resolve_flavour(settings.engine)
     if resolved is None:
         return None
+    return _build_accelerated(settings, resolved, model=model, model_path=model_path,
+                              dtype=dtype, device=device)
+
+
+def _build_accelerated(settings: AcceleratorSettings, resolved: tuple[str, str], *,
+                       model: str | None, model_path: str | None, dtype: str,
+                       device: str, torchsim: bool = False):
     flavour, version = resolved
     check_options(flavour, settings.options, dtype)
-    print(f"[Accelerator] Using {flavour} {version}; store {model_store(settings.store)}")
+    if model_path is not None:
+        # The deferred comparison can run after a stage has changed directory.
+        model_path = str(Path(model_path).expanduser().resolve())
+    store = str(model_store(settings.store).resolve())
+    print(f"[Accelerator] Using {flavour} {version}; store {store}")
     warning = untested_version(flavour, version)
     if warning:
         print(warning)
-    json_path = prepare(model, model_path, flavour=flavour, version=version,
-                        spline_points=settings.spline_points,
-                        store=settings.store, convert=settings.convert)
-    from .calculators import _load_symmetrix
-    calc = _load_symmetrix(str(json_path), device=device, default_dtype=dtype,
-                           symmetrix_params=settings.options)
+    path = prepare(model, model_path, flavour=flavour, version=version,
+                   spline_points=settings.spline_points,
+                   store=store, convert=settings.convert)
+    if flavour == "turbomace":
+        from . import turbomace_backend
+        constructor = turbomace_backend.torchsim_model if torchsim else turbomace_backend.ase_calculator
+        calc = constructor(str(path), device, dtype, settings.options)
+        # Use the engine's actual precision/device in the validation key (particularly for "auto").
+        engine_model = calc.tm if torchsim else calc.model
+        dtype = {"fp32": "float32", "fp64": "float64"}[engine_model.precision]
+        device = str(engine_model.device)
+        extra = {}
+    else:
+        from .calculators import _load_symmetrix
+        calc = _load_symmetrix(str(path), device=device, default_dtype=dtype,
+                               symmetrix_params=settings.options)
+        extra = {"spline_points": settings.spline_points,
+                 "batch_max_atoms": settings.batch_max_atoms,
+                 "batch_skin": float(settings.batch_skin)}
     if settings.validate:
         def check(elements):
-            validate(json_path, calc, model=model, model_path=model_path,
+            validate(path, calc, model=model, model_path=model_path,
                      elements=elements, dtype=dtype, tolerance=settings.tolerance,
-                     store=settings.store, options=settings.options, device=device)
+                     store=store, options=settings.options, device=device, torchsim=torchsim)
         if settings.elements:
             check(settings.elements)
         else:
             print("[Accelerator] Elements not given; the check against MACE "
                   "runs on the first structure evaluated")
-            _validate_on_first_use(calc, check)
-    entry = _read_index(model_store(settings.store)).get(
-        f"{json_path.parent.name}/{json_path.name}", {})
+            if torchsim:
+                _validate_on_first_state(calc, check)
+            else:
+                _validate_on_first_use(calc, check)
+    entry = _read_index(Path(store)).get(
+        f"{path.parent.name}/{path.name}", {})
     calc.amorphgen_accelerator = {
         "engine": settings.engine, "flavour": flavour, "version": version,
-        "model_file": str(json_path), "spline_points": settings.spline_points,
+        "model_file": str(path), **extra,
         "source": entry.get("source"), "source_sha256": entry.get("source_sha256"),
         "options": dict(settings.options),
-        "batch_max_atoms": settings.batch_max_atoms,
-        "batch_skin": float(settings.batch_skin),
     }
     return calc

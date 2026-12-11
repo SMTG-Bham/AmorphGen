@@ -7,7 +7,7 @@ all structures are relaxed together instead of one after another through ASE.
 
 Install with ``pip install "amorphgen[torchsim]"`` (needs Python >= 3.12 and a
 CUDA GPU or CPU; Apple MPS is not supported by torch-sim). Supported models:
-MACE foundation models and files, SevenNet checkpoints, and the classical pair
+MACE foundation models and files, exported TurboMACE programs, SevenNet checkpoints, and the classical pair
 potentials: Lennard-Jones (single sigma/epsilon, used for tests) and
 Buckingham + Coulomb (per-pair parameters from ``classical_params``, Ewald or
 damped-shifted-force electrostatics; built from torch-sim's pair-potential and
@@ -67,13 +67,30 @@ def check_model(model: str, model_path: str | None = None) -> None:
 
 def build_model(model: str, device: str = "auto", model_path: str | None = None,
                 classical_params: dict | None = None, dtype: str = "float64",
-                accelerator=None):
+                accelerator=None, turbomace_params: dict | None = None):
     """Build a torch-sim ModelInterface for an AmorphGen model name.
 
-    With an ``accelerator`` (see :mod:`amorphgen.utils.accelerator`) a MACE
-    model is evaluated by Symmetrix-XL in joined calls instead of by PyTorch.
+    An ``accelerator`` can export a MACE checkpoint for Symmetrix-XL or
+    TurboMACE. A ``.tmace`` file uses TurboMACE's batched model directly.
     """
-    check_model(model, model_path)
+    from .turbomace_backend import is_turbomace_file, require_program, torchsim_model as turbo_model
+    native_turbo = is_turbomace_file(model_path) or (model or "").lower() == "turbomace"
+    from .accelerator import AcceleratorSettings
+    acceleration = AcceleratorSettings.from_config(accelerator)
+    if native_turbo:
+        if acceleration.engine not in ("none", "auto"):
+            raise ValueError("An exported .tmace file already uses TurboMACE. Drop --accelerator.")
+        if classical_params:
+            raise ValueError("classical_params is for classical potentials, not TurboMACE.")
+        require_program(model_path)
+    else:
+        if turbomace_params:
+            raise ValueError("turbomace_params requires an exported .tmace model")
+        check_model(model, model_path)
+        if acceleration.engine == "turbomace":
+            from .calculators import backend_for
+            if backend_for(model, model_path) != "mace":
+                raise ValueError("--accelerator turbomace requires a MACE model or checkpoint.")
     if model_path is not None and not os.path.isfile(model_path):
         raise FileNotFoundError(
             f"Custom MACE model file not found: {model_path}\n"
@@ -81,7 +98,12 @@ def build_model(model: str, device: str = "auto", model_path: str | None = None,
     _require()
     import torch
     from .calculators import MACE_FOUNDATION_MODELS, SEVENNET_MODELS, _ci_get
+    if device in ("hip", "metal"):
+        raise ValueError("AmorphGen's torch-sim engine requires CPU or CUDA. Use --engine ase "
+                         "to run TurboMACE on HIP or Metal.")
     dev = resolve_torch_device(device)
+    if native_turbo:
+        return turbo_model(model_path, dev, dtype, turbomace_params)
     tdtype = torch.float64 if str(dtype) == "float64" else torch.float32
     name = (model or "").lower()
 
@@ -254,6 +276,7 @@ class _TorchSafetyBridge:
     def __init__(self, atoms_list, config=None, context="torch-sim"):
         from .safety import SafetyMonitor
         self.inputs = list(atoms_list)
+        self.atom_inputs = {}
         self.monitors = [SafetyMonitor(config, context=f"{context} system {i}")
                          for i in range(len(self.inputs))]
         self.steps = [0] * len(self.inputs)
@@ -261,7 +284,7 @@ class _TorchSafetyBridge:
         for monitor, atoms in zip(self.monitors, self.inputs):
             monitor.check_geometry(atoms, step=0)
 
-    def attach(self, state):
+    def attach(self, state, model=None):
         import torch
         extras = getattr(state, "system_extras", None)
         if not isinstance(extras, dict):
@@ -269,6 +292,9 @@ class _TorchSafetyBridge:
                                "preserve structure identities; upgrade torch-sim-atomistic.")
         extras[self._ID] = torch.arange(len(self.inputs), device=state.device,
                                        dtype=torch.int64)
+        attach_inputs = getattr(model, "amorphgen_attach_inputs", None)
+        if attach_inputs is not None:
+            self.atom_inputs = {name: name for name in attach_inputs(state, self.inputs)}
         return state
 
     def ids(self, state):
@@ -285,7 +311,7 @@ class _TorchSafetyBridge:
         import torch_sim as ts
         from ase.calculators.singlepoint import SinglePointCalculator
         ids = self.ids(state)
-        atoms_list = ts.io.state_to_atoms(state)
+        atoms_list = ts.io.state_to_atoms(state, atom_extras_map=self.atom_inputs)
         system_idx = state.system_idx.detach().cpu().numpy()
         masses = state.masses.detach().cpu().numpy()
         momenta = getattr(state, "momenta", None)
@@ -410,12 +436,12 @@ def batch_relax(atoms_list, model, fmax: float = 0.01, max_steps: int = 1000,
     if not atoms_list:
         return []
     guard = _TorchSafetyBridge(atoms_list, safety, "torch-sim relaxation")
-    # A Symmetrix-XL model names its own batch size: probing PyTorch's GPU
-    # memory says nothing about what Symmetrix needs.
+    # Native engines allocate outside PyTorch. Respect the Symmetrix batch
+    # setting or the already-sized TurboMACE chunk during in-flight batching.
     fixed_batch = getattr(model, "amorphgen_batch", None)
     fixed_atoms = getattr(model, "amorphgen_batch_atoms", None)
-    model = guard.wrap_model(wrap_torch_model(model, repulsive_core))
-
+    if getattr(model, "amorphgen_native_cuda_memory", False):
+        fixed_batch = len(atoms_list)
     key = str(cell_filter or "none").lower()
     if key not in _CELL_FILTERS:
         raise ValueError(f"cell_filter '{cell_filter}' not supported by the torch-sim "
@@ -467,7 +493,8 @@ def batch_relax(atoms_list, model, fmax: float = 0.01, max_steps: int = 1000,
         + (f" (|P| < {pressure_tol_gpa} GPa required)" if cf is not None else "")
         + f"; fmax = {fmax} eV/A; max_steps = {max_steps}")
     t0 = time.time()
-    state = guard.attach(ts.initialize_state(atoms_list, model.device, model.dtype))
+    state = guard.attach(ts.initialize_state(atoms_list, model.device, model.dtype), model)
+    model = guard.wrap_model(wrap_torch_model(model, repulsive_core))
     batcher = False
     if autobatch:
         from torch_sim.autobatching import (
@@ -550,8 +577,14 @@ def estimate_batch_size(model, atoms_list, fraction: float = 0.5, md: bool = Fal
     guard = _TorchSafetyBridge([big], safety, "torch-sim memory probe")
     if not str(dev).startswith("cuda"):
         return fallback
-    torch.cuda.synchronize(); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats(dev)
+    torch.cuda.synchronize(dev)
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats(dev)
     base = torch.cuda.memory_allocated(dev)
+    native_memory = getattr(model, "amorphgen_native_cuda_memory", False)
+    if native_memory:
+        free_before, _ = torch.cuda.mem_get_info(dev)
+        reserved_before = torch.cuda.memory_reserved(dev)
     if md:
         from .torchsim_md import batch_nvt
         batch_nvt([big], model, 300.0, n_steps=2, safety=safety,
@@ -559,14 +592,22 @@ def estimate_batch_size(model, atoms_list, fraction: float = 0.5, md: bool = Fal
     else:
         from .repulsion import wrap_torch_model
         guarded_model = guard.wrap_model(wrap_torch_model(model, repulsive_core))
-        state = guard.attach(ts.io.atoms_to_state([big], device=dev, dtype=model.dtype))
+        state = guard.attach(ts.io.atoms_to_state([big], device=dev, dtype=model.dtype), model)
         guarded_model(state)
-    torch.cuda.synchronize()
+    torch.cuda.synchronize(dev)
     peak = torch.cuda.max_memory_allocated(dev) - base
-    total = torch.cuda.get_device_properties(dev).total_memory
-    n = int(max(1, (fraction * total) // max(peak, 1)))
+    if native_memory:
+        free_after, _ = torch.cuda.mem_get_info(dev)
+        # The driver sees both allocators. Subtract the growth of PyTorch's
+        # pool, whose live peak is already counted above.
+        pooled = torch.cuda.memory_reserved(dev) - reserved_before
+        peak += max(0, free_before - free_after - pooled)
+        budget = free_before
+    else:
+        budget = torch.cuda.get_device_properties(dev).total_memory
+    n = int(max(1, (fraction * budget) // max(peak, 1)))
     n = min(n, max(1, len(atoms_list)))
     log(f"[torch-sim] memory probe: {len(big)} atoms need {peak / 2**30:.2f} GiB "
-        f"({'MD' if md else 'forces'}); GPU has {total / 2**30:.0f} GiB -> chunks of {n}")
+        f"({'MD' if md else 'forces'}); GPU budget {budget / 2**30:.0f} GiB -> chunks of {n}")
     torch.cuda.empty_cache()
     return n

@@ -226,13 +226,14 @@ def test_cell_convergence_without_state_stress_is_an_error(monkeypatch):
                            log=lambda *a: None)
 
 
-@pytest.mark.parametrize("n_inputs, peak_gib, expected", [
-    (20, 1.0, 8),       # 0.5 x 16 GiB / 1 GiB
-    (3, 1.0, 3),        # never more than the inputs
-    (20, 9.0, 1),       # always at least one
-    (20, 3.0, 2),       # floor of 8/3
+@pytest.mark.parametrize("n_inputs, peak_gib, native_memory, expected", [
+    (20, 1.0, False, 8),       # 0.5 x 16 GiB / 1 GiB
+    (3, 1.0, False, 3),        # never more than the inputs
+    (20, 9.0, False, 1),       # always at least one
+    (20, 3.0, False, 2),       # floor of 8/3
+    (20, 1.0, True, 2),        # 0.5 x 12 GiB free / (1 torch + 2 native)
 ])
-def test_cuda_memory_probe_chunk_arithmetic(monkeypatch, n_inputs, peak_gib, expected):
+def test_cuda_memory_probe_chunk_arithmetic(monkeypatch, n_inputs, peak_gib, native_memory, expected):
     torch = pytest.importorskip("torch")
     pytest.importorskip("torch_sim")
     from amorphgen.utils import torchsim_md
@@ -245,6 +246,9 @@ def test_cuda_memory_probe_chunk_arithmetic(monkeypatch, n_inputs, peak_gib, exp
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda *a: base + int(peak_gib * gib))
     monkeypatch.setattr(torch.cuda, "get_device_properties",
                         lambda *a: SimpleNamespace(total_memory=16 * gib))
+    if native_memory:
+        monkeypatch.setattr(torch.cuda, "mem_get_info", Mock(side_effect=[(12*gib, 16*gib), (9*gib, 16*gib)]))
+        monkeypatch.setattr(torch.cuda, "memory_reserved", Mock(side_effect=[0, gib]))
     probe = Mock()
     monkeypatch.setattr(torchsim_md, "batch_nvt", probe)
     inputs = [atoms_pair(cell=8 + k) for k in range(n_inputs)]
@@ -252,7 +256,8 @@ def test_cuda_memory_probe_chunk_arithmetic(monkeypatch, n_inputs, peak_gib, exp
                     cell=[9.0] * 3, pbc=True)
     inputs.insert(1, largest)
     lines = []
-    model = SimpleNamespace(device=torch.device("cuda"), dtype=torch.float64)
+    model = SimpleNamespace(device=torch.device("cuda"), dtype=torch.float64,
+                            amorphgen_native_cuda_memory=native_memory)
     result = engine.estimate_batch_size(model, inputs[:n_inputs], md=True, log=lines.append)
     assert result == expected
     probe.assert_called_once()

@@ -29,6 +29,7 @@ keywords = [
     "melt-quench",
     "MLIP",
     "MACE",
+    "TurboMACE",
     "CHGNet",
     "SevenNet",
     "ACE",
@@ -89,6 +90,10 @@ mace = [
 ]
 chgnet = [
     "chgnet>=0.3",
+]
+# Inference from a .tmace file is torch-free. Add [mace] to export checkpoints.
+turbomace = [
+    "turbomace>=0.1.0",
 ]
 torchsim = [
     "torch-sim-atomistic>=0.6; python_version >= '3.12'",

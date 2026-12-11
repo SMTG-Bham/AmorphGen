@@ -163,13 +163,14 @@ def calculator_provenance(cfg, calc=None, *, injected=False):
     model_info = result["model"]
     try:
         base, models = _models(calc)
+        program = _attribute(base, "amorphgen_program")
         dtype, device = _settings(base, models)
         model_name = _text(cfg.get("model", "mace-mpa-0"))
         if injected:
             name = _attribute(base, "name")
             model_info["name"] = name if isinstance(name, str) else _class_name(base)
         else:
-            from .calculators import is_ace_file, is_symmetrix_file
+            from .calculators import is_ace_file, is_symmetrix_file, is_turbomace_file
             path = cfg.get("model_path")
             # ACE, LAMMPS and Symmetrix are named by backend: a .yace (.json)
             # model_path loads ACE (Symmetrix) whatever (default) model name
@@ -179,8 +180,12 @@ def calculator_provenance(cfg, calc=None, *, injected=False):
                 backend = "ace"
             elif path is not None and is_symmetrix_file(path):
                 backend = "symmetrix"
-            model_info["name"] = (backend if backend in ("ace", "lammps", "symmetrix")
+            elif is_turbomace_file(path):
+                backend = "turbomace"
+            model_info["name"] = (backend if backend in ("ace", "lammps", "symmetrix", "turbomace")
                                   else model_name)
+            if backend == "turbomace" and cfg.get("turbomace_params"):
+                model_info["options"] = dict(cfg["turbomace_params"])
             if path is None and model_name and model_name.lower().startswith("mace-"):
                 candidate = model_name.split(":", 1)[0]
                 if os.path.isfile(candidate):
@@ -194,6 +199,11 @@ def calculator_provenance(cfg, calc=None, *, injected=False):
             if backend in ("ace", "lammps"):
                 # pyace and LAMMPS evaluate on the CPU in float64.
                 dtype, device = "float64", "cpu"
+            elif backend == "turbomace" or (isinstance(accelerated, dict)
+                                            and accelerated.get("flavour") == "turbomace"):
+                native = _attribute(base, "tm", _attribute(base, "model"))
+                dtype = {"fp64": "float64", "fp32": "float32"}.get(_attribute(native, "precision"), dtype)
+                device = _text(_attribute(native, "device")) or device
             elif classical and calc is not None:
                 # Classical calculators ignore default_dtype; CPU and CUDA
                 # evaluate in float64, and MPS evaluates in float32.
@@ -214,9 +224,16 @@ def calculator_provenance(cfg, calc=None, *, injected=False):
             dtype = "float32" if device == "mps" else "float64"
         result["precision"]["resolved"] = dtype
         result["device"]["resolved"] = device
-        if model_info["path"] is not None:
+        if isinstance(program, dict) and (injected or model_info["name"] == "turbomace"):
+            model_info.update(name="turbomace", path=program["path"], sha256=program["sha256"],
+                              hash_source="file", options=program["options"])
+            result["precision"]["resolved"] = program["precision"]
+        elif model_info["path"] is not None:
             model_info["sha256"] = _file_sha256(model_info["path"])
             model_info["hash_source"] = "file"
+        elif isinstance(accelerated, dict) and accelerated.get("source_sha256"):
+            model_info["sha256"] = accelerated["source_sha256"]
+            model_info["hash_source"] = "accelerator-source-file"
         elif not injected and model_info["name"] == "lammps":
             model_info["files"], model_info["sha256"] = _lammps_identity(cfg, base)
             model_info["hash_source"] = "lammps-v1"

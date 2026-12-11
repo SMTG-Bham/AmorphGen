@@ -159,7 +159,7 @@ class TestBackendAvailability:
         from amorphgen.utils.calculators import available_backends
         avail = available_backends()
         assert set(avail) == {"mace", "chgnet", "sevennet", "classical", "ace", "lammps",
-                              "symmetrix"}
+                              "symmetrix", "turbomace"}
         assert all(isinstance(v, bool) for v in avail.values())
         assert avail["classical"] is True
 

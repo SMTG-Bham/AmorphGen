@@ -9,6 +9,7 @@ import stat
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -70,6 +71,37 @@ def test_a_failed_first_use_check_refuses_every_later_call(stored_model, monkeyp
     assert "calculate" in vars(calc)
 
 
+def test_turbomace_torchsim_validates_first_batch_before_evaluation(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from amorphgen.utils import turbomace_backend
+
+    class NativeModel(torch.nn.Module):
+        tm = SimpleNamespace(device="cpu", precision="fp64")
+
+        def forward(self, state):
+            return state
+
+    path = tmp_path / "m.tmace"
+    monkeypatch.setattr(acc, "prepare", lambda *args, **kwargs: path)
+    monkeypatch.setattr(acc, "resolve_flavour", lambda engine: ("turbomace", "0.1.0"))
+    monkeypatch.setattr(turbomace_backend, "torchsim_model", lambda *args: NativeModel())
+    check = Mock(side_effect=[AcceleratorError("reference differs"), None])
+    monkeypatch.setattr(acc, "validate", check)
+    model = acc.torchsim_model({"engine": "turbomace", "store": str(tmp_path)},
+                               model="mace-mpa-0", model_path=None, dtype="float64",
+                               device=torch.device("cpu"), torch_dtype=torch.float64)
+    check.assert_not_called()
+    state = SimpleNamespace(atomic_numbers=torch.tensor([14, 14, 8, 8]))
+    with pytest.raises(AcceleratorError, match="reference differs"):
+        model(state)
+    assert model(state=state) is state
+    assert model(state) is state
+    assert check.call_count == 2
+    for call in check.call_args_list:
+        assert call.args == (path, model)
+        assert call.kwargs["elements"] == ["O", "Si"] and call.kwargs["torchsim"]
+
+
 # ── 2. MACE options are applied or refused, never dropped ───────────────────
 
 @pytest.fixture
@@ -128,6 +160,27 @@ def test_a_cpu_check_does_not_cover_the_gpu(stored_model):
     assert _check(stored_model, 0.0, device="cpu:0")["passed"]      # read back, same path
     with pytest.raises(AcceleratorError, match="differs from MACE"):
         _check(stored_model, 0.01, device="cuda")
+
+
+def test_turbomace_torchsim_checks_its_own_predictions_after_ase_passes(store):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch_sim")
+    path = store / "turbomace-0.1.0" / "m.tmace"
+    path.parent.mkdir(parents=True)
+    path.touch()
+    assert _check(path, 0.0, device="cpu")["passed"]
+
+    class WrongForces:
+        dtype, device = torch.float32, torch.device("cpu")
+
+        def forward(self, state):
+            return {"energy": state.positions.sum().reshape(1),
+                    "forces": state.positions * 0.01 + 0.02,
+                    "stress": state.positions.new_zeros((1, 3, 3))}
+
+    with pytest.raises(AcceleratorError, match="differs from MACE"):
+        acc.validate(path, WrongForces(), model="mace-mpa-0", model_path=None,
+                     elements=["O"], dtype="float32", device="cpu", tolerance=1.0, torchsim=True)
 
 
 def test_another_symmetrix_backend_gets_its_own_check(stored_model, monkeypatch):

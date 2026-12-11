@@ -22,6 +22,7 @@ Supported backends
 * **Symmetrix** — ``symmetrix`` with a converted ``.json`` MACE model via
                    ``--model-path`` (the suffix alone implies Symmetrix).
                    Runs with Symmetrix-XL (bonan-group/symmetrix-xl).
+* **TurboMACE** — exported ``.tmace`` programs via ``--model-path``.
 * **Custom**    — any local ``.model`` file via ``--model-path``
 * **External**  — pass your own ASE calculator object directly
 """
@@ -33,6 +34,7 @@ import warnings
 from typing import Any
 
 from .common import resolve_device
+from .turbomace_backend import is_turbomace_file
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -155,6 +157,7 @@ POTENTIAL_PARAM_KEYS = {
     "lammps_params": "lammps",
     "ace_params": "ace",
     "symmetrix_params": "symmetrix",
+    "turbomace_params": "turbomace",
 }
 
 
@@ -232,6 +235,7 @@ MODEL_DESCRIPTIONS: dict[str, str] = {
     "ace":                "ACE (pacemaker)     | --model-path pot.yace (.yaml/.ace) | CPU",
     "lammps":             "LAMMPS pair style   | --pair-style ... --pair-coeff ... | CPU",
     "symmetrix":          "Symmetrix-XL (MACE) | --model-path model.json | C++/Kokkos, CPU or GPU",
+    "turbomace":          "TurboMACE | --model-path model.tmace | ASE and batched torch-sim",
 }
 
 
@@ -589,7 +593,7 @@ def _load_symmetrix(model_path: str, device: str = "cpu",
     path = os.path.abspath(model_path)
     print(f"[Symmetrix] Loading {path} ({flavour}, dtype={dtype})")
     try:
-        return _shareable_symmetrix(Symmetrix)(path, dtype=dtype, **options)
+        return shareable_calculator(Symmetrix)(path, dtype=dtype, **options)
     except Exception as exc:
         hint = _symmetrix_jit_cache_hint(exc)
         if hint is None:
@@ -624,11 +628,11 @@ def _symmetrix_jit_cache_hint(exc) -> str | None:
 _SHAREABLE: dict[type, type] = {}
 
 
-def _shareable_symmetrix(base: type) -> type:
+def shareable_calculator(base: type) -> type:
     """*base* with a ``__deepcopy__`` that returns the calculator itself.
 
     The stages deep-copy their input Atoms, and the attached calculator with
-    them; Symmetrix's C++ evaluator (e.g. ``MACEKokkos``) cannot be copied.
+    them; native evaluators in Symmetrix and TurboMACE cannot be copied.
     The stages then attach the shared calculator anyway (as for ACE/LAMMPS).
     """
     if base not in _SHAREABLE:
@@ -649,7 +653,7 @@ def _detect_backend(model: str) -> str:
     Determine which backend a model name belongs to.
 
     Returns one of: "mace", "chgnet", "sevennet", "classical", "ace",
-    "lammps", "symmetrix". Raises ValueError if the model is not recognised. A model
+    "lammps", "symmetrix", "turbomace". Raises ValueError if the model is not recognised. A model
     path changes the answer; use :func:`backend_for` when there may be one.
     """
     lower = model.lower()
@@ -670,6 +674,8 @@ def _detect_backend(model: str) -> str:
         return "lammps"
     if lower in SYMMETRIX_MODELS:
         return "symmetrix"
+    if lower == "turbomace":
+        return "turbomace"
 
     # MACE — explicit registry match only
     if lower in MACE_FOUNDATION_MODELS:
@@ -704,9 +710,14 @@ def backend_for(model: str, model_path: str | None = None) -> str:
 
     A model path means MACE (it takes priority over *model*), except for an
     ACE potential (``model='ace'`` or a ``.yaml`` / ``.yace`` / ``.ace`` path)
-    and a Symmetrix model (``model='symmetrix'`` or a ``.json`` path).
+    or an exported Symmetrix (``.json``) or TurboMACE (``.tmace``) model.
     """
     name = (model or "").lower()
+    if name == "turbomace" or is_turbomace_file(model_path):
+        if not is_turbomace_file(model_path):
+            raise ValueError("Model 'turbomace' needs --model-path model.tmace. "
+                             "For a MACE checkpoint use --accelerator turbomace.")
+        return "turbomace"
     if model_path is not None:
         if name in ACE_MODELS or is_ace_file(model_path):
             return "ace"
@@ -736,9 +747,10 @@ def backend_for(model: str, model_path: str | None = None) -> str:
 # knowledge: the CLI fail-fast, --list-models markers, and error messages all
 # derive from these two dicts.
 _BACKEND_IMPORT = {"mace": "mace", "chgnet": "chgnet", "sevennet": "sevenn",
-                   "ace": "pyace", "lammps": "lammps", "symmetrix": "symmetrix"}
+                   "ace": "pyace", "lammps": "lammps", "symmetrix": "symmetrix",
+                   "turbomace": "turbomace"}
 _BACKEND_EXTRA = {"mace": "mace", "chgnet": "chgnet", "sevennet": "sevennet",
-                  "ace": "ace", "lammps": "lammps"}
+                  "ace": "ace", "lammps": "lammps", "turbomace": "turbomace"}
 # Where the pip extra is not the whole story.
 _BACKEND_NOTE = {
     "ace": ("python-ace has wheels for Linux x86_64, Python 3.10-3.13; "
@@ -828,6 +840,10 @@ def require_potential(model: str, model_path: str | None = None, *,
     on the torch-sim engine. Other backends pass.
     """
     backend = backend_for(model, model_path)
+    if backend == "turbomace":
+        from .turbomace_backend import require_program
+        require_program(model_path)
+        return
     if backend == "symmetrix":
         if engine == "torchsim":
             from .torchsim_engine import check_model
@@ -850,7 +866,7 @@ def require_potential(model: str, model_path: str | None = None, *,
 
 def require_dtype(model: str, default_dtype: str | None = None,
                   model_path: str | None = None,
-                  device: str | None = None) -> None:
+                  device: str | None = None, *, accelerator=None, engine=None) -> None:
     """Fail-fast check that *model* can run at *default_dtype* on *device*.
 
     Raises the same :class:`NotImplementedError` as the CHGNet loader when
@@ -862,6 +878,17 @@ def require_dtype(model: str, default_dtype: str | None = None,
     without ``default_dtype``, so ``--mq-ensemble`` would otherwise run
     stages 1-4 and only fail when phase 3 builds one.
     """
+    from .accelerator import AcceleratorSettings
+    if (is_turbomace_file(model_path) or (model or "").lower() == "turbomace"
+            or AcceleratorSettings.from_config(accelerator).engine == "turbomace"):
+        from .turbomace_backend import resolve_dtype
+        resolve_dtype(device, default_dtype)
+        if engine == "torchsim" and device in ("mps", "metal", "hip"):
+            raise ValueError("AmorphGen's torch-sim engine requires CPU or CUDA for TurboMACE. "
+                             "Use --engine ase for Metal or HIP.")
+        return
+    if device in ("hip", "metal"):
+        raise ValueError(f"Device '{device}' is supported by the TurboMACE backend.")
     # dtype first: _detect_backend warns about unregistered mace-* names
     if (default_dtype == "float64" and model_path is None
             and _detect_backend(model) == "chgnet"):
@@ -900,10 +927,10 @@ def get_calculator(
         * ACE:       ``"ace"`` (with *model_path*)
         * LAMMPS:    ``"lammps"`` (with ``lammps_params``)
         * Symmetrix: ``"symmetrix"`` (with a ``.json`` *model_path*)
+        * TurboMACE: ``"turbomace"`` (with a ``.tmace`` *model_path*)
 
         Use :func:`list_models` or ``--list-models`` to see all options.
-        Ignored if *model_path* is provided (defaults to MACE backend),
-        unless it is ``"ace"``.
+        An exported potential's suffix selects its backend.
 
     device : str
         ``"auto"`` (default), ``"cuda"``, ``"mps"``, or ``"cpu"``.
@@ -916,8 +943,8 @@ def get_calculator(
         ``.ace`` file loads an ACE potential instead.
 
     accelerator : str or dict, optional
-        Run a MACE model through Symmetrix-XL: ``"none"`` (default),
-        ``"symmetrix-xl"`` or ``"auto"``, or the YAML
+        Run a MACE model through an accelerator: ``"none"`` (default),
+        ``"symmetrix-xl"``, ``"turbomace"`` or ``"auto"``, or the YAML
         ``accelerator`` block (``engine``, ``spline_points``, ``elements``,
         ``validate``, ``tolerance``, ``convert``, ``store``, ``options``).
         The model is converted once into the model store; see
@@ -952,6 +979,7 @@ def get_calculator(
     >>> calc = get_calculator("buckingham", classical_params={...})
     >>> calc = get_calculator(model_path="potential.yace")
     >>> calc = get_calculator(model_path="mace-8-14.json")   # Symmetrix
+    >>> calc = get_calculator(model_path="model.tmace", turbomace_params={"head": "pbe"})
     >>> calc = get_calculator("lammps", lammps_params={
     ...     "pair_style": "sw", "pair_coeff": "* * Si.sw Si"})
     """
@@ -959,6 +987,8 @@ def get_calculator(
     backend = backend_for(model, model_path)
     from .accelerator import AcceleratorError, AcceleratorSettings
     acceleration = AcceleratorSettings.from_config(accelerator)
+    if device in ("hip", "metal") and backend != "turbomace" and acceleration.engine != "turbomace":
+        raise ValueError(f"Device '{device}' is supported by the TurboMACE backend.")
     if acceleration.enabled and backend != "mace":
         if acceleration.engine != "auto":
             raise AcceleratorError(
@@ -975,6 +1005,12 @@ def get_calculator(
             raise ValueError(
                 f"'{key}' is for {owner} models, but model '{model}' "
                 f"uses the {backend} backend.")
+
+    if backend == "turbomace":
+        from .turbomace_backend import ase_calculator
+        dtype = kwargs.pop("default_dtype", "auto")
+        options = {**(kwargs.pop("turbomace_params", {}) or {}), **kwargs}
+        return ase_calculator(model_path, device, dtype, options)
 
     # ── Potential files: ACE (model_path) and LAMMPS (lammps_params) ──────
     # Both always evaluate in float64; an explicit dtype only gets a note.
@@ -998,7 +1034,10 @@ def get_calculator(
     # potentials use float32 (faster, accuracy doesn't matter for LJ /
     # Buckingham force evaluations).
     requested_dtype = kwargs.get("default_dtype", "auto")
-    if requested_dtype == "auto":
+    if acceleration.engine == "turbomace":
+        from .turbomace_backend import resolve_dtype
+        kwargs["default_dtype"] = resolve_dtype(device, requested_dtype)
+    elif requested_dtype == "auto":
         kwargs["default_dtype"] = (
             "float32" if backend in ("chgnet", "classical") else "float64"
         )
@@ -1024,9 +1063,12 @@ def get_calculator(
             accelerated_model = model
             if kwargs.get("head") is not None:
                 accelerated_model = f"{split_head(model)[0]}:{kwargs['head']}"
+            accelerator_device = device
+            if device == "mps" and acceleration.engine != "turbomace":
+                accelerator_device = "cpu"
             calc = load_accelerated(acceleration, model=accelerated_model,
                                     model_path=model_path, dtype=kwargs["default_dtype"],
-                                    device="cpu" if device == "mps" else device)
+                                    device=accelerator_device)
             if calc is not None:
                 return calc
 
@@ -1137,6 +1179,8 @@ def list_models() -> None:
         ("LAMMPS (any pair style)", "lammps", {"lammps": MODEL_DESCRIPTIONS["lammps"]}),
         ("Symmetrix (converted MACE .json)", "symmetrix",
          {"symmetrix": MODEL_DESCRIPTIONS["symmetrix"]}),
+        ("TurboMACE (exported .tmace)", "turbomace",
+         {"turbomace": MODEL_DESCRIPTIONS["turbomace"]}),
     ]
 
     for backend_name, backend_key, models in sections:
