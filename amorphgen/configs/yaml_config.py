@@ -25,6 +25,7 @@ import re
 import yaml
 
 from ase.data import atomic_numbers
+from ..utils.turbomace_backend import OPTION_TYPES as TURBOMACE_OPTION_TYPES
 
 
 # Valid top-level keys and their expected types.
@@ -56,6 +57,7 @@ _VALID_TOP_KEYS = {
     "lammps_params": dict,
     "ace_params": dict,
     "symmetrix_params": dict,
+    "turbomace_params": dict,
     "convert": dict,
     "safety": dict,
     "repulsive_core": dict,
@@ -256,7 +258,7 @@ _BLOCK_SCHEMA = {
         "recursive": bool,
         "fast_nl": bool,
     },
-    # --accelerator: run MACE through Symmetrix (amorphgen.utils.accelerator).
+    # Export a MACE checkpoint and evaluate it with the selected accelerator.
     "accelerator": {
         "engine": str,
         "spline_points": int,
@@ -270,6 +272,7 @@ _BLOCK_SCHEMA = {
         "batch_max_atoms": (int, type(None)),
         "batch_skin": _NUMBER,
     },
+    "turbomace_params": TURBOMACE_OPTION_TYPES,
     # Forwarded to symmetrix.Symmetrix (Symmetrix-XL).
     "symmetrix_params": {
         "execution_profile": str,
@@ -288,7 +291,7 @@ _BLOCK_SCHEMA = {
 
 _VALID_ENSEMBLES = {"NVT", "NPT", "nvt", "npt"}
 _VALID_NPT_METHODS = {"berendsen", "mtk", "parrinello-rahman"}
-_VALID_DEVICES = {"cuda", "cpu", "mps", "auto"}
+_VALID_DEVICES = {"cuda", "cpu", "mps", "auto", "metal", "hip"}
 
 
 def _check_type(value, expected, key: str, errors: list[str]) -> bool:

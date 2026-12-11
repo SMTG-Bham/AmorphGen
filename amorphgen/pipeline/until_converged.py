@@ -79,10 +79,10 @@ def _source_identity():
              "analysis/_serialization.py", "configs/_defaults.py",
              "configs/default_config.py", "configs/descriptor_names.py",
              "utils/common.py", "utils/calculators.py", "utils/relaxation.py",
-             "utils/persistence.py", "utils/structure_io.py"]
+             "utils/persistence.py", "utils/structure_io.py", "utils/turbomace_backend.py"]
     versions = {}
     for package in ("numpy", "scipy", "ase", "torch", "torch-sim-atomistic",
-                    "mace-torch", "sevenn"):
+                    "mace-torch", "sevenn", "turbomace"):
         try:
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
@@ -298,7 +298,7 @@ def run_until_converged(composition, output_dir, *, targets, batch_size=8,
         model_files = _model_files(cfg)
         model = build_model(cfg["model"], device=cfg["device"], model_path=cfg.get("model_path"),
                             classical_params=cfg.get("classical_params"), dtype=dtype,
-                            accelerator=cfg.get("accelerator"))
+                            accelerator=cfg.get("accelerator"), turbomace_params=cfg.get("turbomace_params"))
         model.eval()
         if _model_files(cfg) != model_files:
             raise ValueError("Model files changed during loading")

@@ -355,8 +355,8 @@ def _add_arguments(p):
                         help="Foundation model (mace-mpa-0, chgnet, sevennet, ...), "
                              "or 'ace' / 'lammps' for a potential file.")
     g_calc.add_argument("--model-path", default=None, metavar="PATH",
-                        help="Potential file: a MACE .model, or an ACE .yaml/.yace/"
-                             ".ace (implies --model ace).")
+                        help="Potential file: MACE .model, TurboMACE .tmace, Symmetrix .json, "
+                             "or ACE .yaml/.yace/.ace. The suffix selects the backend.")
     g_calc.add_argument("--pair-style", default=None, metavar="STYLE",
                         help="LAMMPS pair style, e.g. 'sw' or 'lj/cut 6.0' "
                              "(implies --model lammps).")
@@ -367,19 +367,19 @@ def _add_arguments(p):
                         help="Element of each LAMMPS type in order, e.g. 'Si,O'. "
                              "Needed when no '* * file El ...' pair_coeff line names them.")
     g_calc.add_argument("--accelerator", default=None,
-                        choices=["none", "auto", "symmetrix-xl"],
-                        help="Run the MACE model through Symmetrix-XL: the model is "
+                        choices=["none", "auto", "symmetrix-xl", "turbomace"],
+                        help="Run the MACE model through Symmetrix-XL or TurboMACE: the model is "
                              "converted once into the model store "
                              "(~/.amorphgen/models or $AMORPHGEN_MODEL_STORE) and "
-                             "checked against MACE. 'auto' uses it when it is "
+                             "checked against MACE. 'auto' uses Symmetrix-XL when it is "
                              "installed, else plain MACE.")
     g_calc.add_argument("--accelerator-option", action="append", default=None,
                         metavar="KEY=VALUE",
                         help="Option for the accelerator, e.g. metal=true or "
                              "execution_profile=speed; repeat for several.")
     g_calc.add_argument("-d", "--device", default="auto",
-                        choices=["auto", "cuda", "cpu", "mps"],
-                        help="Device.")
+                        choices=["auto", "cuda", "cpu", "mps", "metal", "hip"],
+                        help="Device. TurboMACE also accepts metal (Apple GPU) and hip (AMD GPU).")
     g_calc.add_argument("--dtype", "--default-dtype",
                         dest="default_dtype",
                         default="auto",
@@ -387,7 +387,8 @@ def _add_arguments(p):
                         help="MLIP precision. 'auto' (default) picks the "
                              "right value per backend: float32 for CHGNet "
                              "(only option it supports) and classical "
-                             "potentials; float64 for MACE and SevenNet. "
+                             "potentials; float64 for MACE and SevenNet. TurboMACE uses "
+                             "float32 on Metal and float64 elsewhere. "
                              "Explicit 'float32' is ~2x faster MD but may "
                              "fail for backends that require float64. "
                              "(``--default-dtype`` accepted as legacy alias.)")
@@ -422,7 +423,7 @@ def _add_arguments(p):
                              "--relax: 'ase' (default, one structure at a time) or "
                              "'torchsim' (all structures in one batched GPU/CPU "
                              "call; pip install \"amorphgen[torchsim]\"; MACE, "
-                             "SevenNet or LJ models; no MPS).")
+                             "TurboMACE, SevenNet or classical models; no MPS).")
     g_pipe.add_argument("--batch-size", default=None, metavar="N|auto",
                         help="torch-sim engine: structures per batched chunk. "
                              "Default auto: a one-structure GPU memory probe picks "
@@ -1102,24 +1103,24 @@ def _cli_calculator_kwargs(args, override):
 
 
 def _potential_kwargs(override: dict) -> dict:
-    """Extract the potential parameter blocks (classical_params,
-    lammps_params, ace_params, symmetrix_params) from the config override
-    if present."""
+    """Extract configured backend options for the calculator factory."""
     from .utils.calculators import potential_kwargs
     return potential_kwargs(override)
 
 
 def _infer_potential_model(override: dict) -> str | None:
-    """Set ``model`` to ace / lammps / symmetrix when only their settings were given.
-
-    A ``.yaml`` / ``.yace`` / ``.ace`` model_path implies ACE, a ``.json``
-    model_path implies Symmetrix, and a lammps_params block (or
-    --pair-style) implies LAMMPS. Returns an error
-    message when the model was set to something that would ignore them.
-    """
-    from .utils.calculators import is_ace_file, is_symmetrix_file
+    """Infer the backend from a potential file or LAMMPS settings and flag conflicts."""
+    from .utils.calculators import is_ace_file, is_symmetrix_file, is_turbomace_file
     model = override.get("model")
     path = override.get("model_path")
+    if override.get("turbomace_params") and not is_turbomace_file(path):
+        return "turbomace_params requires an exported .tmace file in --model-path."
+    if is_turbomace_file(path):
+        if model is None:
+            override["model"] = model = "turbomace"
+        elif model.lower() != "turbomace":
+            return (f"{path} is a TurboMACE program, but the model is '{model}'; "
+                    "use --model turbomace or drop the model setting.")
     if path is not None and is_ace_file(path):
         if model is None:
             override["model"] = model = "ace"
@@ -1926,7 +1927,8 @@ def _main():
             require_backend(model, model_path=model_path)
             require_dtype(model, override.get("default_dtype", args.default_dtype),
                           model_path=model_path,
-                          device=override.get("device", args.device))
+                          device=override.get("device", args.device),
+                          accelerator=override.get("accelerator"), engine=engine)
             require_potential(model, model_path, engine=engine,
                               **{k: v for k, v in _potential_kwargs(override).items()
                                  if k != "accelerator"})
@@ -2856,7 +2858,7 @@ def _main():
                 "engine": "torchsim" if use_torchsim else "ase",
             }
             # Only when set, so runs started before these backends resume.
-            for key in ("lammps_params", "ace_params", "symmetrix_params", "accelerator"):
+            for key in ("lammps_params", "ace_params", "symmetrix_params", "turbomace_params", "accelerator"):
                 if override.get(key):
                     relax_settings[key] = override[key]
             if use_torchsim:

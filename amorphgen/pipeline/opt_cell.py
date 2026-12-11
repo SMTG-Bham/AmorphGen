@@ -246,7 +246,7 @@ def batch_optimize(
     Optimise all structures in a directory using opt_cell.run().
 
     ``engine="torchsim"`` relaxes every structure in ONE batched call through
-    torch-sim (optional extra ``amorphgen[torchsim]``; MACE / SevenNet / LJ,
+    torch-sim (optional extra ``amorphgen[torchsim]``; MACE / TurboMACE / SevenNet / classical,
     CUDA or CPU) instead of one after another through ASE. Output files and
     names are identical to the ASE path.
 
@@ -316,6 +316,9 @@ def batch_optimize(
     print(f"{'=' * 65}\n")
 
     orig_dir = os.getcwd()
+    if cfg_override and cfg_override.get("model_path"):
+        # run() may load the potential from inside the output directory.
+        cfg_override = {**cfg_override, "model_path": os.path.abspath(cfg_override["model_path"])}
     os.chdir(output_dir)
 
     output_paths = []
@@ -394,7 +397,7 @@ def _batch_optimize_torchsim(files, output_dir, cfg, **kwargs):
     model = build_model(full.get("model", "mace-mpa-0"), device=full.get("device", "auto"),
                         model_path=full.get("model_path"),
                         classical_params=full.get("classical_params"), dtype=dtype,
-                        accelerator=full.get("accelerator"))
+                        accelerator=full.get("accelerator"), turbomace_params=full.get("turbomace_params"))
     paths = list(done_paths)
     if str(batch_size).lower() == "auto":
         from ..utils.torchsim_engine import estimate_batch_size

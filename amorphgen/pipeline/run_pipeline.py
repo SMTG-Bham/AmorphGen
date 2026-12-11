@@ -289,6 +289,8 @@ class MeltQuenchPipeline:
         identity = {key: model[key] for key in (
             "name", "path", "sha256", "hash_source", "calculator_class",
         )}
+        if self._injected_calc is not None and "options" in model:
+            identity["options"] = model["options"]
         # A shared calculator may still hold older weights after its file
         # was replaced. Keep requested and loaded file identities separate.
         requested_model = dict(identity)

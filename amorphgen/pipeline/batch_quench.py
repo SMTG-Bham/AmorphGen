@@ -106,6 +106,9 @@ def _resume_record(snap_file, stages, cfg, engine, seed_index, calc=None) -> dic
     if calc is not None:
         cls = type(calc)
         model = {"calculator": f"{cls.__module__}.{cls.__qualname__}"}
+        program = getattr(calc, "amorphgen_program", None)
+        if isinstance(program, dict):
+            model.update(program)
     else:
         path = cfg.get("model_path")
         model = {"name": cfg.get("model"),
@@ -448,7 +451,7 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
     model = build_model(cfg.get("model", "mace-mpa-0"), device=cfg.get("device", "auto"),
                         model_path=cfg.get("model_path"), classical_params=cfg.get("classical_params"),
                         dtype="float64" if cfg.get("default_dtype") in (None, "auto") else cfg["default_dtype"],
-                        accelerator=cfg.get("accelerator"))
+                        accelerator=cfg.get("accelerator"), turbomace_params=cfg.get("turbomace_params"))
 
     def validate_checkpoint(frames):
         """Re-evaluate resumed frames before writing any reconstructed output."""
@@ -458,7 +461,7 @@ def run_torchsim(snapshot_files: list[str], cfg_override: dict | None = None,
         from ..utils.torchsim_engine import _TorchSafetyBridge
         guard = _TorchSafetyBridge(frames, cfg.get("safety"), "torch-sim resumed checkpoint")
         checked_model = guard.wrap_model(wrap_torch_model(model, cfg.get("repulsive_core")))
-        state = guard.attach(ts.initialize_state(frames, model.device, model.dtype))
+        state = guard.attach(ts.initialize_state(frames, model.device, model.dtype), model)
         state.atom_extras["momenta"] = torch.as_tensor(
             np.concatenate([atoms.get_momenta() for atoms in frames]),
             device=model.device, dtype=model.dtype)
