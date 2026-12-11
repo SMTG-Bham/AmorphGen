@@ -52,6 +52,12 @@ amorphgen structure.cif -m mace-mpa-0 -d cuda --accelerator symmetrix-xl
 
 ### TurboMACE
 
+TurboMACE is not another model: it is a faster program for evaluating MACE
+models. There are two ways to use it. To convert a MACE model automatically,
+add `--accelerator turbomace` to a MACE command; see {doc}`accelerator`, which
+also explains how the model, the accelerator and the engine relate. To run a
+file you have already exported, follow this section.
+
 Pass an exported `.tmace` file to `--model-path` to use TurboMACE for a
 melt-quench run. The file carries the weights and the list of supported
 elements. Install the runtime with `pip install "amorphgen[turbomace]"`.
@@ -77,7 +83,9 @@ and `dispersion`. [TurboMACE configuration](https://turbomace.readthedocs.io/en/
 
 On the ASE engine, select CPU (`--device cpu`), NVIDIA CUDA (`cuda`),
 Apple Metal (`mps`) or an experimental AMD HIP build (`hip`). Precision
-defaults to float64 on CPU, CUDA and HIP, and float32 on Metal.
+defaults to float64 on CPU, CUDA and HIP, and float32 on Metal. Apple GPUs
+have no float64: with `--device auto` on a Mac, `--dtype float64` runs on the
+CPU, and with `--device mps` it is refused.
 
 For batched relaxation and hybrid MD on CPU or CUDA, install
 `pip install "amorphgen[turbomace,torchsim]"` on Python 3.12+ and select
