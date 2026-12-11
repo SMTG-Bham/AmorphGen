@@ -1,6 +1,7 @@
 """Convergence evidence survives writing and uses the actual stopping criterion."""
 
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -131,7 +132,10 @@ def test_torchsim_convergence_includes_pressure_and_records_steps(cell_filter, e
                 "stress": torch.eye(3, dtype=self.dtype).expand(state.n_systems, -1, -1) * 0.001,
             }
 
-    with pytest.warns(UserWarning, match=r"All systems have reached the maximum number of steps: 1\."):
+    # torch-sim 0.6 reports the step limit as a UserWarning; torch-sim 0.7 logs it,
+    # and only for systems that did not converge. The result is what is tested here.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="All systems have reached the maximum number of steps")
         out = batch_relax([bulk("Cu", "fcc", a=3.6, cubic=True)], ConstantStressModel(),
                           max_steps=1, cell_filter=cell_filter, pressure_tol_gpa=0.02,
                           log=lambda *args: None)
