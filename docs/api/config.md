@@ -16,12 +16,13 @@ Python API.
 
 | Section | Key | Default | Description |
 |---------|-----|---------|-------------|
-| top-level | `model` | `"mace-mpa-0"` | MLIP model name, or `ace` / `lammps` |
-| top-level | `model_path` | `None` | Potential file: a MACE `.model`, or an ACE `.yaml` / `.yace` / `.ace` (selects ACE) |
+| top-level | `model` | `"mace-mpa-0"` | MLIP model name, `turbomace`, `ace` or `lammps` |
+| top-level | `model_path` | `None` | A MACE checkpoint or an exported potential. The `.tmace` suffix selects TurboMACE. ACE files use `.yaml`, `.yace` or `.ace`. |
+| top-level | `turbomace_params` | — | Options for a `.tmace` file, including `head`, `skin` and `num_threads`. See {doc}`/guides/backends`. |
 | top-level | `lammps_params` | — | LAMMPS pair style (`pair_style`, `pair_coeff`, ...); selects `lammps`, see {doc}`/guides/backends` |
 | top-level | `ace_params` | — | pyace evaluator options (`recursive_evaluator`, `recursive`, `fast_nl`) |
-| top-level | `device` | `"auto"` | Compute device (`cpu`, `cuda`, `mps`) |
-| top-level | `default_dtype` | `"auto"` | Calculator precision: `float32` for CHGNet; `float64` for MACE and SevenNet |
+| top-level | `device` | `"auto"` | Compute device (`cpu`, `cuda`, `mps` or `hip` for a TurboMACE HIP build) |
+| top-level | `default_dtype` | `"auto"` | `float32` for CHGNet and TurboMACE on Metal. MACE, SevenNet and TurboMACE on CPU/CUDA/HIP default to `float64`. |
 | top-level | `engine` | `"ase"` | Ensemble engine (`ase` or optional `torchsim`; see {doc}`/guides/backends`) |
 | top-level | `seed` | `None` | Seed for random placement and MD random streams |
 | `opt` | `fmax` | `0.01` | Force convergence (eV/A) |

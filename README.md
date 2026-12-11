@@ -151,6 +151,7 @@ AmorphGen supports multiple calculator backends:
 | Backend | Install | Model name(s) |
 |---------|---------|----------------|
 | **MACE** | `pip install "amorphgen[mace]"` | `mace-mpa-0`, `mace-mpa-0-medium`, `mace-omat-0-medium`, ... (20+ variants) |
+| **TurboMACE** | `pip install "amorphgen[turbomace]"` | `turbomace`, with an exported MACE model via `--model-path potential.tmace` |
 | **CHGNet** | `pip install "amorphgen[chgnet]"` | `chgnet` |
 | **SevenNet** | `pip install "amorphgen[sevennet]"` | `sevennet`, `7net-mf-ompa`, `7net-l3i5`, `7net-omat`, `7net-0`, ... |
 | **Classical** | built-in (no extra install) | `lennard-jones`, `buckingham` |
@@ -159,7 +160,11 @@ AmorphGen supports multiple calculator backends:
 
 Only install the backend(s) you need. Classical potentials (Lennard-Jones, Buckingham+Coulomb) are built-in and require no GPU. Use `amorphgen --list-models` to see all available models.
 
-For ensembles on a GPU there is a second execution engine, [torch-sim](https://github.com/torchsim/torch-sim), selected with `--engine torchsim`. It relaxes structures in batches and supports NVT annealing and quenching in the hybrid workflow. Batch sizes adapt to available memory. It works with MACE, SevenNet and Lennard-Jones (CHGNet, Buckingham, ACE and LAMMPS stay on the ASE engine), needs Python 3.12+, the `[torchsim]` extra and a C/C++ compiler (it compiles kernels while it runs), and writes the same files as the ASE engine. See the [backends guide](https://smtg-bham.github.io/AmorphGen/guides/backends.html) for details.
+For a MACE foundation model, install `amorphgen[mace,turbomace]` and run
+`amorphgen POSCAR --model mace-mpa-0 --accelerator turbomace --device cpu`.
+AmorphGen exports the checkpoint once and caches it for later runs.
+
+For ensembles on a GPU there is a second execution engine, [torch-sim](https://github.com/torchsim/torch-sim), selected with `--engine torchsim`. It relaxes structures in batches and supports NVT annealing and quenching in the hybrid workflow. Batch sizes adapt to available memory. It works with MACE, TurboMACE, SevenNet, Lennard-Jones and Buckingham. It needs Python 3.12+, the `[torchsim]` extra and a C/C++ compiler, and writes the same files as the ASE engine. See the [backends guide](https://smtg-bham.github.io/AmorphGen/guides/backends.html) for details.
 
 > **ASE pass-through.** AmorphGen wraps each backend's upstream ASE calculator without modifying unit conventions, stress signs, or PBC handling; energies (eV), forces (eV/Å), stress (eV/Å³), and `atoms.pbc` are inherited directly from the upstream MLIP package. See [docs/guides/backends](https://smtg-bham.github.io/AmorphGen/guides/backends.html) for details.
 
@@ -188,6 +193,7 @@ AmorphGen requires Python 3.10+ and supports Linux and macOS. Windows is not sup
 | MLIP relaxation and melt-quench MD | `pip install -e ".[mace]"` or `pip install -e ".[chgnet]"` |
 | MACE + CHGNet | `pip install -e ".[all]"` |
 | Batched relaxation and hybrid MD (`--engine torchsim`) | `pip install -e ".[mace,torchsim]"` (Python 3.12+, a C/C++ compiler, CUDA or CPU; no Apple MPS) |
+| Relaxation and MD with a TurboMACE `.tmace` file | `pip install -e ".[turbomace]"` (add `torchsim` for batched runs) |
 | Faster MACE on a GPU (`--accelerator symmetrix-xl`) | `pip install -e ".[symmetrix-xl]"` (Linux x86-64) plus a Symmetrix-XL GPU backend package |
 | Faster random generation | add `numba` to the extras, e.g. `pip install -e ".[numba]"` |
 | A published ACE potential or LAMMPS pair style | `pip install -e ".[ace]"` (Linux x86_64 wheels, Python 3.10-3.13) or `pip install -e ".[lammps]"` |
@@ -1028,6 +1034,7 @@ For `--quench-T-step -100` and `--timestep 0.5`, common cooling rates are:
 | `mace-mpa-0` | MACE | default (MPTrj + sAlex) |
 | `mace-omat-0-medium` | MACE | OMAT, excellent phonons (ASL license) |
 | `mace-matpes-r2scan` | MACE | MATPES, r²SCAN functional (ASL license) |
+| `turbomace` | TurboMACE | Exported MACE checkpoint via `--model-path potential.tmace` |
 | `chgnet` | CHGNet | Charge-informed, good CPU speed |
 | `7net-mf-ompa` | SevenNet | Multi-fidelity foundation, OMat+MPtrj+Alexandria |
 | `lennard-jones` | Classical | Pair potential, no GPU needed |
@@ -1204,6 +1211,7 @@ dependency conditions and restart limits.
 | `matplotlib` | Analysis plots |
 | `torch` | Tensor runtime installed by optional MLIP / torch-sim dependencies |
 | `mace-torch` | MACE calculator (optional) |
+| `turbomace` | Energy, forces and stress from exported MACE models (optional) |
 | `chgnet` | CHGNet calculator (optional) |
 | `sevenn` | SevenNet calculator (optional) |
 | `torch-sim-atomistic` | Batched GPU engine for ensembles, `--engine torchsim` (optional, Python 3.12+) |

@@ -42,6 +42,14 @@ Slash-separated sizes below represent separate keys (for example,
 | `mace-mh-0`, `mace-mh-1` | Multi-domain models |
 | `mace-omol` | OMOL-0 extra-large; molecular model (ASL license) |
 
+## TurboMACE
+
+`get_calculator(model_path="potential.tmace", device="cpu")` loads an exported
+MACE model with TurboMACE's ASE calculator. To select a head in a multi-head
+file, pass `turbomace_params={"head": "omat_pbe"}` with a head name present in
+the export. See {doc}`../guides/backends` for the command-line and batched
+workflows.
+
 ## CHGNet
 
 `get_calculator("chgnet", device="auto")` loads CHGNet. Install the `chgnet`

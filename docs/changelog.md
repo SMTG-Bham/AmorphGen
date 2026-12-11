@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- TurboMACE evaluates exported `.tmace` potentials in ASE simulations and
+  batched torch-sim workflows. Select a file with `--model-path` or convert a
+  MACE checkpoint with `--accelerator turbomace`.
+
 ### Changed
 
 - Releases go to PyPI from GitHub Actions (`publish.yml`) with Trusted

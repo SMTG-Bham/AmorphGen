@@ -1,8 +1,7 @@
 # Calculator backends
 
-AmorphGen supports three machine-learning interatomic potential (MLIP)
-backends, two classical pair potentials, and ACE and LAMMPS potential files
-through one calculator factory.
+AmorphGen supports MACE, TurboMACE, CHGNet, SevenNet, two classical pair
+potentials, and ACE and LAMMPS potential files through one calculator factory.
 
 The Python examples on this page use:
 
@@ -50,6 +49,60 @@ against `mace-torch`. See {doc}`accelerator`.
 ```bash
 amorphgen structure.cif -m mace-mpa-0 -d cuda --accelerator symmetrix-xl
 ```
+
+### TurboMACE
+
+Pass an exported `.tmace` file to `--model-path` to use TurboMACE for a
+melt-quench run. The file carries the weights and the list of supported
+elements. Install the runtime with `pip install "amorphgen[turbomace]"`.
+
+```bash
+amorphgen structure.cif --model-path potential.tmace --device cpu
+```
+
+The ASE calculator supplies energies, forces and stress for periodic cells,
+including the stress used in variable-cell relaxation and NPT dynamics.
+In Python, the same file selects the backend.
+
+```python
+calc = get_calculator(model_path="potential.tmace", device="cpu",
+                      turbomace_params={"skin": 0.5})
+```
+
+Use the `turbomace_params` block in YAML or Python for runtime options.
+`head` selects a head in a multi-head export, `skin` sets the neighbour-list
+skin in Å, and `num_threads` sets the CPU thread count. Other options include
+`radial`, `spline_tol`, `spline_mem_budget`, `elements`, `neighbor_backend`
+and `dispersion`. [TurboMACE configuration](https://turbomace.readthedocs.io/en/latest/reference/configuration.html)
+
+On the ASE engine, select CPU (`--device cpu`), NVIDIA CUDA (`cuda`),
+Apple Metal (`mps`) or an experimental AMD HIP build (`hip`). Precision
+defaults to float64 on CPU, CUDA and HIP, and float32 on Metal.
+
+For batched relaxation and hybrid MD on CPU or CUDA, install
+`pip install "amorphgen[turbomace,torchsim]"` on Python 3.12+ and select
+`--engine torchsim`. AmorphGen evaluates each batch through TurboMACE's
+torch-sim adapter.
+
+```bash
+amorphgen --batch-opt --input-dir random_structures/random_initial/ \
+    --model-path potential.tmace --device cpu --engine torchsim -o relaxed/
+```
+
+On CUDA, `--batch-size auto` samples free GPU memory before and after a trial
+calculation to account for TurboMACE's native allocations as well as PyTorch
+memory. Set `--batch-size N` to choose the number of structures per chunk.
+
+Batched runs read model inputs from the ASE structures. For example, put
+`total_charge` and `total_spin` (spin multiplicity) in `atoms.info` for a
+model that uses them. A CPU batch can select a different head for each
+structure with `atoms.info["head"]`. On CUDA, use `turbomace_params.head` to
+select one head for the batch. Use the ASE engine for MACEField models.
+TurboMACE 0.1.0's torch-sim adapter omits the cell and electric-field inputs
+that these models require.
+
+To start from a registered MACE model or a mace-torch `.model` checkpoint,
+see {doc}`accelerator` for export with `--accelerator turbomace`.
 
 ### CHGNet
 
@@ -105,7 +158,7 @@ conda activate amorphgen-sevennet
 pip install "amorphgen[sevennet,chgnet]"
 ```
 
-The `[full]` extra installs the three MLIP backends in one environment;
+The `[full]` extra installs MACE, CHGNet and SevenNet in one environment;
 it does not include the optional torch-sim engine. Loading MACE foundation
 models can then fail unless the installed `mace-torch` release supports
 e3nn 0.5+. CHGNet is unaffected (no e3nn dependency).
@@ -348,7 +401,7 @@ to torch-sim's unit-cell filter with hydrostatic strain, `FrechetCellFilter` to
 its Frechet filter, `none` to fixed cell). Gradient descent is available through
 YAML/Python as `optimizer: gradient_descent`; ASE-only choices such as `MDMin`
 and `BFGSLineSearch` are rejected by this engine. Supported models: MACE foundation
-models and `.model` files, SevenNet checkpoints, Lennard-Jones with a
+models and `.model` files, TurboMACE `.tmace` files, SevenNet checkpoints, Lennard-Jones with a
 single sigma/epsilon pair, and Buckingham+Coulomb with per-pair parameters
 (see above). For Lennard-Jones mixtures with different pair parameters, use
 ASE. CHGNet, ACE and LAMMPS have no torch-sim

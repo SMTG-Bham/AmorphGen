@@ -1,6 +1,50 @@
-# Accelerating MACE with Symmetrix-XL
+# Accelerating MACE
 
-`--accelerator` evaluates a MACE model with
+Select `--accelerator turbomace` or `--accelerator symmetrix-xl` to run a
+registered MACE model or a local mace-torch checkpoint with another inference
+engine. The default is `none`. The `auto` setting selects Symmetrix-XL when
+available for a compatible MACE calculation.
+
+## TurboMACE
+
+Install the MACE and TurboMACE extras to convert and validate a checkpoint.
+The first run exports the selected model into the AmorphGen model store and
+checks its forces against mace-torch. Later runs reuse the export and the
+validation result for the same settings.
+
+```bash
+pip install "amorphgen[mace,turbomace]"
+amorphgen structure.cif --model mace-mpa-0 --device cpu --accelerator turbomace
+```
+
+For your own checkpoint, use `--model-path potential.model`. In YAML, choose
+`accelerator.engine: turbomace` and put TurboMACE runtime options under
+`accelerator.options`. This configuration uses exact radial evaluation on four
+CPU threads.
+
+```yaml
+model: mace-mpa-0
+device: cpu
+accelerator:
+  engine: turbomace
+  options:
+    radial: exact
+    num_threads: 4
+```
+
+The accelerator accepts `radial`, `spline_tol`, `spline_mem_budget`,
+`num_threads`, `neighbor_backend` and `skin` as runtime options. Use the
+`model:head` syntax for a multi-head MACE model. The shared `store`,
+`convert`, `elements`, `validate` and `tolerance` settings control caching
+and the comparison with MACE. For batched runs, add the `torchsim` extra and
+pass `--engine torchsim` alongside `--accelerator turbomace`.
+
+With a previously exported `.tmace` file, pass `--model-path potential.tmace`
+directly. See {doc}`backends` for this workflow.
+
+## Symmetrix-XL
+
+`--accelerator symmetrix-xl` evaluates a MACE model with
 [Symmetrix-XL](https://pypi.org/project/symmetrix-xl/) instead of PyTorch. The
 model is the same, so the structures are the same; only the evaluation is
 faster. On an NVIDIA A100 a force call is about 10-25 times faster than
@@ -9,7 +53,7 @@ faster. On an NVIDIA A100 a force call is about 10-25 times faster than
 It is optional. Without the package, and with the default `--accelerator none`,
 nothing changes.
 
-## Install
+### Install
 
 ```bash
 pip install "amorphgen[symmetrix-xl]"            # Linux x86-64
@@ -33,7 +77,7 @@ Symmetrix-XL publishes wheels for Linux x86-64 only. On macOS the extra tries
 to build it from source, which needs a Fortran compiler; the rest of AmorphGen
 is unaffected.
 
-## Use
+### Use
 
 Add the flag to any command that uses a MACE model:
 
@@ -48,6 +92,7 @@ amorphgen --hybrid-ensemble --input-dir random_structures/random_opt/ \
 | `none` | Plain MACE (the default). |
 | `auto` | Use Symmetrix-XL when it is installed and the model is MACE; otherwise run unchanged. One script then works with and without the package. |
 | `symmetrix-xl` | Require it. The run is refused before any work if it cannot be used: package not installed, or a model that is not MACE. |
+| `turbomace` | Export and run a MACE model with TurboMACE, as described above. |
 
 In YAML:
 
@@ -74,7 +119,7 @@ refuses them and `auto` runs plain MACE.
 Other backends (CHGNet, SevenNet, classical potentials, ACE, LAMMPS) are not
 accelerated: `auto` runs them unchanged and `symmetrix-xl` refuses them.
 
-## What happens on the first run
+### What happens on the first run
 
 1. **Conversion.** The model is converted once into a *model store*
    (`~/.amorphgen/models`, or `$AMORPHGEN_MODEL_STORE`). For `mace-mpa-0` this
@@ -93,7 +138,7 @@ accelerated: `auto` runs them unchanged and `symmetrix-xl` refuses them.
 
 Later runs reuse all three.
 
-## Batched ensembles with torch-sim
+### Batched ensembles with torch-sim
 
 With `--engine torchsim` (see {doc}`backends`) the structures of a chunk are
 evaluated in one Symmetrix-XL call:
@@ -122,13 +167,14 @@ warning at start.
 Long-range, field-coupled and dispersion-corrected models are evaluated one
 structure per call.
 
-## Settings
+### Settings
 
-All keys of the YAML `accelerator` block:
+These settings apply to Symmetrix-XL. The supported TurboMACE settings are
+listed above.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | `none` | `none`, `auto` or `symmetrix-xl`. |
+| `engine` | `none` | `none`, `auto`, `symmetrix-xl` or `turbomace`. |
 | `elements` | from the run | Elements for the check against MACE. |
 | `tolerance` | `1.0` | Largest accepted force difference from MACE, in meV/Å. |
 | `validate` | `true` | Run the check against MACE. |
@@ -150,7 +196,7 @@ Environment variables:
 The accelerator used, its version and the converted model file are written to
 the run's provenance record.
 
-## Measured performance
+### Measured performance
 
 One NVIDIA A100, `mace-mpa-0`, float32. Times depend on the system and the
 hardware; treat them as a guide.
@@ -173,7 +219,7 @@ each), wall time for the whole set:
 | ASE engine, accelerator | 639 s |
 | torch-sim engine, accelerator | 344 s |
 
-## Limits
+### Limits
 
 - MACE models only. Tested with `mace-mpa-0`; other MACE models are converted
   and checked the same way.

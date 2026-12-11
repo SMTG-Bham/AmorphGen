@@ -21,7 +21,9 @@
 | MLIP relaxation & melt-quench MD | `pip install "amorphgen[mace]"` or `pip install "amorphgen[chgnet]"` |
 | MACE + CHGNet | `pip install "amorphgen[all]"` |
 | batched GPU relaxation and MD of ensembles (`--engine torchsim`) | `pip install "amorphgen[mace,torchsim]"` (Python 3.12+, and a C/C++ compiler) |
-| faster MACE on a GPU (`--accelerator`) | `pip install "amorphgen[symmetrix-xl]"` (Linux x86-64) plus a Symmetrix-XL GPU backend package |
+| run an exported TurboMACE file (`.tmace`) | `pip install "amorphgen[turbomace]"` |
+| convert a MACE checkpoint and run it with TurboMACE (`--accelerator turbomace`) | `pip install "amorphgen[mace,turbomace]"` |
+| faster MACE with Symmetrix-XL (`--accelerator symmetrix-xl`) | `pip install "amorphgen[symmetrix-xl]"` (Linux x86-64) plus a Symmetrix-XL GPU backend package |
 | faster random generation | add `numba`, e.g. `pip install "amorphgen[numba]"` |
 | a published ACE potential (pacemaker `.yaml` / `.yace`) | `pip install "amorphgen[ace]"` (wheels: Linux x86_64, Python 3.10-3.13) |
 | a LAMMPS pair style (Tersoff, SW, EAM, SNAP, ...) | `pip install "amorphgen[lammps]"` |
@@ -106,8 +108,8 @@ The `[torchsim]` extra adds a second execution engine (`--engine torchsim`)
 for `--random-gen --relax`, `--batch-opt` and `--hybrid-ensemble`. It batches
 relaxations and supports NVT annealing and quenching in the hybrid workflow.
 It needs Python 3.12+ and a CUDA GPU or CPU (Apple MPS is not supported), and
-works with MACE, SevenNet and Lennard-Jones. CHGNet and Buckingham use the
-default ASE engine. On Python below 3.12 the extra does not install torch-sim.
+works with MACE, TurboMACE, SevenNet, Lennard-Jones and Buckingham. CHGNet uses
+the default ASE engine. On Python below 3.12 the extra does not install torch-sim.
 See {doc}`../guides/backends`.
 
 It also needs a C/C++ compiler wherever it runs, and pip cannot install one:
@@ -172,6 +174,19 @@ cd AmorphGen
 pip install -e ".[mace,chgnet]"
 ```
 
+### TurboMACE
+
+For ASE simulations with an exported `.tmace` file, install the
+`[turbomace]` extra. On CPU this works without PyTorch. Add `mace` to convert
+a mace-torch checkpoint with `--accelerator turbomace`, or `torchsim` to
+batch an ensemble with `--engine torchsim`.
+
+TurboMACE 0.1.0 provides Linux x86-64 wheels for CPU and NVIDIA CUDA, and
+macOS arm64 wheels for CPU and Apple Metal. CUDA requires compatible runtime
+libraries and a driver. AMD HIP uses an experimental source build.
+Run `turbomace doctor` on the machine where the simulation will run to check
+the installed devices. [TurboMACE installation and GPU requirements](https://pypi.org/project/turbomace/)
+
 ### The Symmetrix-XL accelerator
 
 The `[symmetrix-xl]` extra installs MACE and
@@ -202,6 +217,7 @@ the NumPy version; set `AMORPHGEN_NO_NUMBA=1` to switch the compiled loop off.
 | Backend | PyPI package | GPU support | Mac (Apple Silicon) |
 |---------|-------------|-------------|---------------------|
 | MACE    | `mace-torch` | CUDA yes | CPU; see MPS note below |
+| TurboMACE | `turbomace` | NVIDIA CUDA, experimental AMD HIP | CPU or Metal (float32) with ASE |
 | CHGNet  | `chgnet`    | CUDA yes | CPU + MPS yes |
 | SevenNet | `sevenn`   | CUDA yes | CPU; see MPS note below |
 | Classical (LJ, Buckingham) | built-in | Optional CUDA path with PyTorch | CPU yes |

@@ -120,6 +120,7 @@ For multiple quenches, see {doc}`guides/mq-ensemble` or {doc}`guides/batch-quenc
 | Backend | Install | Example `--model` value |
 |---------|---------|-------------------------|
 | MACE | `pip install "amorphgen[mace]"` | `mace-mpa-0` |
+| TurboMACE | `pip install "amorphgen[turbomace]"` | `turbomace`, with `--model-path potential.tmace` |
 | CHGNet | `pip install "amorphgen[chgnet]"` | `chgnet` |
 | SevenNet | `pip install "amorphgen[sevennet]"` | `sevennet`, `7net-mf-ompa` |
 | Classical | Included in `pip install amorphgen` | `buckingham`, `lennard-jones` |
@@ -131,7 +132,7 @@ Classical potentials require parameters appropriate to the system. See
 `amorphgen --list-models` for the registered model names.
 
 The optional **torch-sim engine** batches relaxation and hybrid ensembles with
-MACE, SevenNet or Lennard-Jones. For MACE, install
+MACE, TurboMACE, SevenNet, Lennard-Jones or Buckingham. For MACE, install
 `pip install "amorphgen[mace,torchsim]"` and select `--engine torchsim`.
 It requires Python 3.12 or newer; hybrid MD supports NVT only. See the
 [installation instructions](getting-started/installation.md#the-torch-sim-engine).

@@ -330,6 +330,23 @@ Both keep stress, so the default NPT stages run unchanged. File paths are
 relative to where `amorphgen` is run, not to the YAML file, as for
 `model_path`. See {doc}`backends` for the type-order rules and installation.
 
+## Using a TurboMACE model file
+
+Save the following settings in `turbomace.yaml` and run
+`amorphgen POSCAR --config turbomace.yaml`. Point `model_path` at a potential
+exported for the elements in `POSCAR`. A `.tmace` suffix selects the backend,
+so the `model` setting is optional.
+
+```yaml
+model: turbomace
+model_path: potential.tmace
+device: cpu
+default_dtype: float64
+turbomace_params:
+  skin: 0.5                  # neighbour-list skin in Å
+  num_threads: 4
+```
+
 ## Example: MACE with the Symmetrix-XL accelerator
 
 ```yaml
@@ -337,7 +354,7 @@ model: mace-mpa-0
 device: cuda
 default_dtype: float32
 accelerator:
-  engine: symmetrix-xl      # none (default), auto, symmetrix-xl
+  engine: symmetrix-xl      # none (default), auto, symmetrix-xl, turbomace
   # tolerance: 1.0          # meV/A, largest accepted force difference from MACE
   # batch_skin: 0.5         # A, kept neighbour lists with --engine torchsim
   # options: {execution_profile: speed}
@@ -360,7 +377,7 @@ pipe.run()
 `load_yaml_config()` rejects unknown keys and invalid types with `ValueError`
 before running a workflow. Validation covers every block, including
 `final_opt`, `random_gen`, `analysis`, `classical_params`, `lammps_params`,
-`ace_params` and `convert`, and
+`ace_params`, `turbomace_params` and `convert`, and
 reports the full path to an invalid setting (for example,
 `classical_params.params.Si-O.rhoo`). Element and pair maps accept chemical
 symbols such as `Si` and pairs such as `Si-O`; their values are checked too.
