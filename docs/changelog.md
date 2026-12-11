@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- TurboMACE with `--dtype float64` and `--device auto` on a Mac runs on the
+  CPU. It stopped with a traceback when the calculator was built, because
+  `auto` had resolved to the Apple GPU, which has no float64.
 - Batched MD with `--engine torchsim` works with torch-sim 0.7. It stopped
   with an `ImportError` before the first step, because the friction unit
   factor was read from a table that torch-sim 0.7 removed; it is now read
