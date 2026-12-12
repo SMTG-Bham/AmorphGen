@@ -160,9 +160,19 @@ AmorphGen supports multiple calculator backends:
 
 Only install the backend(s) you need. Classical potentials (Lennard-Jones, Buckingham+Coulomb) are built-in and require no GPU. Use `amorphgen --list-models` to see all available models.
 
+**Model, accelerator and engine.** Three settings decide how a run is carried out, and each can be changed without the other two:
+
+| Setting | Flag | What it chooses | Values |
+|---------|------|-----------------|--------|
+| Model | `--model`, `--model-path` | The potential: which energies and forces the run uses | any backend in the table above |
+| Accelerator | `--accelerator` | The program that evaluates a MACE model | `none` (mace-torch, default), `turbomace`, `symmetrix-xl`, `auto` |
+| Engine | `--engine` | How the structures are run | `ase` (default, one at a time), `torchsim` (many in one batched call) |
+
+TurboMACE and Symmetrix-XL are accelerators, not models: each converts a MACE model once, is checked against mace-torch, and returns the same energies and forces faster. TurboMACE runs on Linux and macOS (CPU, NVIDIA GPU, Apple GPU); Symmetrix-XL runs under Linux, on NVIDIA GPUs. See the [accelerator guide](https://smtg-bham.github.io/AmorphGen/guides/accelerator.html).
+
 For a MACE foundation model, install `amorphgen[mace,turbomace]` and run
 `amorphgen POSCAR --model mace-mpa-0 --accelerator turbomace --device cpu`.
-AmorphGen exports the checkpoint once and caches it for later runs.
+AmorphGen exports the checkpoint once and caches it for later runs. A file that is already exported is used directly with `--model-path potential.tmace`.
 
 For ensembles on a GPU there is a second execution engine, [torch-sim](https://github.com/torchsim/torch-sim), selected with `--engine torchsim`. It relaxes structures in batches and supports NVT annealing and quenching in the hybrid workflow. Batch sizes adapt to available memory. It works with MACE, TurboMACE, SevenNet, Lennard-Jones and Buckingham. It needs Python 3.12+, the `[torchsim]` extra and a C/C++ compiler, and writes the same files as the ASE engine. See the [backends guide](https://smtg-bham.github.io/AmorphGen/guides/backends.html) for details.
 

@@ -1007,8 +1007,9 @@ def get_calculator(
                 f"uses the {backend} backend.")
 
     if backend == "turbomace":
-        from .turbomace_backend import ase_calculator
+        from .turbomace_backend import ase_calculator, cpu_for_float64
         dtype = kwargs.pop("default_dtype", "auto")
+        device = cpu_for_float64(device, dtype)
         options = {**(kwargs.pop("turbomace_params", {}) or {}), **kwargs}
         return ase_calculator(model_path, device, dtype, options)
 
@@ -1035,7 +1036,8 @@ def get_calculator(
     # Buckingham force evaluations).
     requested_dtype = kwargs.get("default_dtype", "auto")
     if acceleration.engine == "turbomace":
-        from .turbomace_backend import resolve_dtype
+        from .turbomace_backend import cpu_for_float64, resolve_dtype
+        device = cpu_for_float64(device, requested_dtype)
         kwargs["default_dtype"] = resolve_dtype(device, requested_dtype)
     elif requested_dtype == "auto":
         kwargs["default_dtype"] = (

@@ -69,6 +69,31 @@ def test_missing_turbomace_points_to_install_extra(program, monkeypatch):
         calculators.get_calculator("lj", device="cpu", turbomace_params={"skin": 1.0})
 
 
+def test_float64_with_the_resolved_mac_device_runs_on_cpu(program, monkeypatch, capsys):
+    """device="auto" reaches the loader as "mps" on a Mac; float64 then needs the CPU."""
+    from amorphgen.utils import turbomace_backend
+
+    class NativeCalculator(Calculator):
+        def __init__(self, model, *, device, precision):
+            super().__init__()
+            self.settings = (device, precision)
+
+    module = ModuleType("turbomace.ase")
+    module.TurboMACECalculator = NativeCalculator
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    calc = calculators.get_calculator(model_path=str(program), device="mps", default_dtype="float64")
+    assert calc.settings == ("cpu", "fp64")
+    assert "running on cpu" in capsys.readouterr().out
+    # float32 and the default precision stay on the Apple GPU
+    for dtype in ("float32", "auto"):
+        assert calculators.get_calculator(model_path=str(program), device="mps",
+                                          default_dtype=dtype).settings == ("mps", "fp32")
+    assert turbomace_backend.cpu_for_float64("cuda", "float64") == "cuda"
+    # an explicit Metal device with float64 is still refused
+    with pytest.raises(ValueError, match="float32"):
+        calculators.get_calculator(model_path=str(program), device="metal", default_dtype="float64")
+
+
 @pytest.mark.parametrize("device, dtype, precision", [
     ("cpu", "auto", "fp64"), ("cpu", "float32", "fp32"), ("metal", "auto", "fp32"),
 ])

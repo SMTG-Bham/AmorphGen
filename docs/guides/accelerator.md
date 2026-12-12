@@ -5,6 +5,49 @@ registered MACE model or a local mace-torch checkpoint with another inference
 engine. The default is `none`. The `auto` setting selects Symmetrix-XL when
 available for a compatible MACE calculation.
 
+## Model, accelerator and engine
+
+Three settings decide how a MACE run is carried out. Each can be changed
+without the other two.
+
+| Setting | Flag | What it chooses | Values |
+|---|---|---|---|
+| Model | `--model`, `--model-path` | The potential: which energies and forces the run uses. | `mace-mpa-0`, your own checkpoint, ... |
+| Accelerator | `--accelerator` | The program that evaluates the MACE model. | `none` (mace-torch, the default), `turbomace`, `symmetrix-xl`, `auto` |
+| Engine | `--engine` | How the structures are run. | `ase` (the default: one structure at a time, every mode), `torchsim` (many structures in one batched call, ensemble modes) |
+
+An accelerator does not change the model. TurboMACE and Symmetrix-XL are two
+separate packages that do the same job: each converts the MACE model once,
+is checked against mace-torch, and then returns the same energies and forces
+faster. They work for MACE models only; other backends run unchanged.
+
+| | TurboMACE | Symmetrix-XL |
+|---|---|---|
+| Runs on | Linux and macOS; CPU, NVIDIA GPU, Apple GPU | Linux x86-64; NVIDIA GPU (CPU without a GPU backend package) |
+| Install | `pip install "amorphgen[mace,turbomace]"` | `pip install "amorphgen[symmetrix-xl]"` and a GPU backend package |
+| Chosen by `auto` | no, name it | yes, when installed |
+| With `--engine torchsim` | CPU or NVIDIA GPU | NVIDIA GPU |
+
+The engine is a separate choice. `--engine torchsim` hands a whole ensemble to
+[torch-sim](https://github.com/torchsim/torch-sim), which relaxes or anneals
+many structures together. It works with or without an accelerator.
+
+```bash
+# plain MACE, one structure at a time (the defaults)
+amorphgen --batch-opt --input-dir seeds/ -m mace-mpa-0 -o relaxed/
+
+# the same model through TurboMACE
+amorphgen --batch-opt --input-dir seeds/ -m mace-mpa-0 --accelerator turbomace -o relaxed/
+
+# the same model through TurboMACE, all structures in batched calls
+amorphgen --batch-opt --input-dir seeds/ -m mace-mpa-0 --accelerator turbomace \
+    --engine torchsim -o relaxed/
+```
+
+As a starting point: on a Mac use `--accelerator turbomace`; on an NVIDIA GPU
+use either accelerator; for tens of structures or more on a GPU add
+`--engine torchsim`.
+
 ## TurboMACE
 
 Install the MACE and TurboMACE extras to convert and validate a checkpoint.
@@ -41,6 +84,19 @@ pass `--engine torchsim` alongside `--accelerator turbomace`.
 
 With a previously exported `.tmace` file, pass `--model-path potential.tmace`
 directly. See {doc}`backends` for this workflow.
+
+On a Mac, the ASE engine runs on the Apple GPU with float32 (`--device auto`
+or `mps`). float64 runs on the CPU, and so does the torch-sim engine.
+
+Measured on one Apple M4 laptop with `mace-mpa-0`, float32, for one 280-atom
+Ta2O5 cell (energy, forces and stress). Times depend on the system and the
+machine; treat them as a guide.
+
+| Route | Time per call |
+|---|---|
+| ASE, Apple GPU | 16 ms |
+| ASE, CPU | 27 ms |
+| torch-sim, CPU, 32 cells in one call | 1030 ms (32 ms per cell) |
 
 ## Symmetrix-XL
 

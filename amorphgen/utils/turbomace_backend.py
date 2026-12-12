@@ -44,6 +44,21 @@ def resolve_dtype(device, default_dtype):
     return default_dtype
 
 
+def cpu_for_float64(device, default_dtype):
+    """The device for a run that asks for float64, which Apple GPUs do not have.
+
+    ``device="auto"`` reaches the loader already resolved to ``"mps"`` on a
+    Mac, so it cannot be told from an explicit choice here. Run on the CPU,
+    as plain MACE does there; the command line has by then refused an
+    explicit ``--device mps`` with float64 (``require_dtype``).
+    """
+    if str(device) == "mps" and default_dtype == "float64":
+        print("[TurboMACE] float64 is not available on the Apple GPU; running on cpu "
+              "(--dtype float32 uses the GPU)")
+        return "cpu"
+    return device
+
+
 def _options(options):
     kwargs = dict(options or {})
     if isinstance(kwargs.get("dispersion"), dict):
