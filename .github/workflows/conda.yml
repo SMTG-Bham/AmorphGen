@@ -46,6 +46,11 @@ jobs:
         shell: bash -el {0}   # login shell, so the environment is active
     env:
       PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+      # As in the backends job of test.yml: MPICH from the lammps[mpi] extra
+      # probes the runner's RDMA device at MPI_Init and, on some runners,
+      # aborts the process (exit 143) at the first LAMMPS test. Everything
+      # here is a single process, so restrict UCX to the in-node transports.
+      UCX_TLS: sm,self,tcp
 
     steps:
     - uses: actions/checkout@v7
