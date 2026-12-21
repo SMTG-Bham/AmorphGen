@@ -4,7 +4,7 @@ Why this module exists
 ----------------------
 AmorphGen already reports first-shell coordination numbers and bond
 distances, and the reference YAMLs under ``examples/`` compare them to
-values taken from published EXAFS fits (``examples/reference_a_Ga2O3.yaml``
+values taken from published EXAFS fits (``amorphgen/references/reference_a_Ga2O3.yaml``
 quotes ~4.5 for Ga-O; ``docs/validation/index.md`` tabulates it against a
 computed 4.42). Those two numbers are not the same quantity:
 

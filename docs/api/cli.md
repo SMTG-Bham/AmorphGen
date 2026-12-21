@@ -207,7 +207,7 @@ amorphgen --analyse --input-dir optimised/ \
 
 # Validate against literature ranges defined in a reference YAML
 amorphgen --analyse --input-dir optimised/ \
-    --reference examples/reference_a_Ga2O3.yaml
+    --reference a-Ga2O3
 
 # Structure factor S(q): direct reciprocal-space sum, neutron weighting, PNG + CSV
 amorphgen --analyse --input-dir optimised/ --sq --sq-weighting neutron --save-plot plots/

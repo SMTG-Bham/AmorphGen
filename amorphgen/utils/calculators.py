@@ -138,6 +138,66 @@ SEVENNET_MODELS: dict[str, str] = {
     "7net-omni":      "7net-omni",
 }
 
+# ── Foundation potentials under a barostat ──────────────────────────────────
+# Foundation potentials are trained mostly on near-equilibrium solids. In a
+# hot liquid under a barostat the cell can drift far from the training data,
+# so the high-temperature MD stages are safer at fixed volume.
+FOUNDATION_NPT_T_MIN = 1000.0   # K
+_MD_STAGE_SECTIONS = {2: "eq_premelt", 3: "melt", 4: "eq_high", 5: "quench", 6: "eq_low"}
+
+
+def is_foundation_model(model: str | None, model_path: str | None = None) -> bool:
+    """True for a named MACE, CHGNet or SevenNet foundation model.
+
+    A potential file given with ``model_path`` (a user-trained model) and the
+    classical, ACE and LAMMPS backends are not foundation models.
+    """
+    if model_path or not model:
+        return False
+    low = str(model).lower()
+    names = {k.lower() for k in MACE_FOUNDATION_MODELS} | {k.lower() for k in SEVENNET_MODELS}
+    return low in names or low in CHGNET_MODELS
+
+
+def foundation_npt_stages(cfg: dict, stages, t_min: float = FOUNDATION_NPT_T_MIN) -> list:
+    """MD stages of *stages* that run NPT at or above *t_min* with a foundation model.
+
+    *cfg* is the merged configuration. Returns ``(stage, section, temperature)``
+    tuples, empty if the model is not a foundation model.
+    """
+    if not is_foundation_model(cfg.get("model"), cfg.get("model_path")):
+        return []
+    found = []
+    for stage in sorted(set(stages or [])):
+        section = _MD_STAGE_SECTIONS.get(stage)
+        block = cfg.get(section) if section else None
+        if not isinstance(block, dict) or str(block.get("ensemble", "NVT")).upper() != "NPT":
+            continue
+        temps = [block.get(k) for k in ("T", "T_start", "T_end")]
+        temps = [float(t) for t in temps if isinstance(t, (int, float))]
+        if temps and max(temps) >= t_min:
+            found.append((stage, section, max(temps)))
+    return found
+
+
+def foundation_npt_warning(cfg: dict, stages, t_min: float = FOUNDATION_NPT_T_MIN) -> str | None:
+    """Warning text for :func:`foundation_npt_stages`, or None if nothing to report."""
+    found = foundation_npt_stages(cfg, stages, t_min)
+    if not found:
+        return None
+    where = ", ".join(f"stage {n} ({sec}, {t:.0f} K)" for n, sec, t in found)
+    flags = " ".join(f"--{sec.replace('_', '-')}-ensemble NVT" for _, sec, _ in found)
+    return (
+        f"Warning: {where} {'runs' if len(found) == 1 else 'run'} NPT with the "
+        f"foundation potential '{cfg.get('model')}'.\n"
+        "  Foundation potentials can be unreliable for a hot liquid under a barostat\n"
+        "  (the cell may expand without limit). To keep the volume fixed, add\n"
+        f"    {flags}\n"
+        "  or set 'ensemble: NVT' for these stages in the YAML file, and start from a\n"
+        "  cell at the target density."
+    )
+
+
 # ── Classical potential identifiers ──────────────────────────────────────────
 CLASSICAL_MODELS: set[str] = {"lennard-jones", "lj", "buckingham", "buck"}
 

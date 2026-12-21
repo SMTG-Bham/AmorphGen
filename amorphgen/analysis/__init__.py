@@ -18,9 +18,8 @@ Usage
 
     # Validation against literature reference YAML
     from amorphgen.analysis import validate_against_reference, format_validation_report
-    import yaml
-    with open("examples/reference_a_Ga2O3.yaml") as f:
-        ref = yaml.safe_load(f)
+    from amorphgen.references import load_reference
+    ref = load_reference("a-Ga2O3")   # a shipped name, or a path to your own file
     print(format_validation_report(validate_against_reference(sa, ref)))
 
     # Multi-ensemble comparison plots (e.g. Random vs Hybrid vs Reference).

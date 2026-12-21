@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.2.1 (2026-12-21)
+
+### Added
+
+- A warning is printed before an MD stage runs NPT at 1000 K or above with a
+  MACE, CHGNet or SevenNet foundation model, which is what the default
+  melt-quench settings do. Foundation potentials can be unreliable for a hot
+  liquid under a barostat. The warning names the flags that fix the volume
+  (`--melt-ensemble NVT --eq-high-ensemble NVT`). Models loaded from a file
+  and classical potentials give no warning. The defaults are unchanged, so
+  existing input files give the same results.
+- `--hybrid-ensemble --engine torchsim` says when it runs a stage at fixed
+  volume that `--engine ase` would run NPT by default, so the same command
+  gives different ensembles with the two engines unless the ensemble is set.
+- The reference files for `--analyse --reference` are installed with the
+  package (`amorphgen/references/`) and can be given by name, for example
+  `--reference a-Ga2O3`. `--list-references` prints them with their sources.
+  New files for a-TiO2, a-InGaZnO4 and a-As join a-Ga2O3, a-SiO2 and a-GeO2.
+
+### Changed
+
+- The reference files moved from `examples/` into the package. A path such
+  as `examples/reference_a_Ga2O3.yaml` still resolves to the installed file.
+
+### Fixed
+
+- The README table of models said that the Buckingham potential uses Wolf
+  summation. The default has been Ewald summation since v1.0.0, with Wolf as
+  an option.
+- The analysis guide listed reference files for a-HfO2 and a-IrO2 that were
+  never shipped.
+
 ## v1.2.0 (2026-12-13)
 
 ### Added

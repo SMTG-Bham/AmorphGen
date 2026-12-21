@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amorphgen"
-version = "1.2.0"
+version = "1.2.1"
 description = "Amorphous structure generation via melt-quench MD and random placement"
 readme = "README.md"
 license = "MIT"
@@ -183,6 +183,7 @@ namespaces = false
 "amorphgen" = ["slurm_runtime.sh"]
 "amorphgen.analysis" = ["data/*.json"]
 "amorphgen.configs" = ["*.yaml"]
+"amorphgen.references" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["test"]

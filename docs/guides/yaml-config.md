@@ -616,4 +616,4 @@ seed:` is set, but the MD stages are not.
   ```
   Leave `rate:` out of the `quench:` block of `baseline.yaml` for this: when set, it takes precedence over `steps_per_T`, including a value given on the CLI.
 - Comment liberally: `# ...` after any value explains *why* you chose it. Reviewers and future you will thank you.
-- Pre-built examples ship in `examples/`: `full_pipeline.yaml`, `hybrid_airss_mq.yaml`, `fast_test.yaml`, `reference_a_Ga2O3.yaml`.
+- Pre-built examples ship in `examples/`: `full_pipeline.yaml`, `hybrid_airss_mq.yaml`, `fast_test.yaml`. The reference files for `--reference` are installed with the package (`amorphgen --list-references`).
