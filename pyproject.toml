@@ -84,9 +84,14 @@ dependencies = [
 # 3-tuples and raises "ValueError: too many values to unpack" when the
 # foundation model is loaded. Pin e3nn here to keep MACE working
 # out-of-the-box.
+#
+# e3nn 0.4.x builds its functions with torch.jit.script, which torch 2.16
+# removed ("module 'torch.jit' has no attribute 'script'" on import of mace).
+# Every extra that pins e3nn below 0.5 therefore also keeps torch below 2.16.
 mace = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
 ]
 chgnet = [
     "chgnet>=0.3",
@@ -106,6 +111,7 @@ torchsim = [
 symmetrix-xl = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
     "symmetrix-xl[mace]>=0.2,<0.3",
 ]
 # Optional speed-up (random placement, kept neighbour lists): the loops are compiled with
@@ -144,6 +150,7 @@ analysis = []
 all = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
     "chgnet>=0.3",
 ]
 # Everything in one env -- only works if you skip MACE foundation models

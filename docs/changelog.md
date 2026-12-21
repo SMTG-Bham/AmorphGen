@@ -26,6 +26,11 @@
 
 ### Fixed
 
+- The `[mace]`, `[all]` and `[symmetrix-xl]` extras keep PyTorch below 2.16.
+  A fresh install took torch 2.16, which removed `torch.jit.script`, and
+  importing MACE then stopped with "module 'torch.jit' has no attribute
+  'script'", because the e3nn 0.4 series that the MACE foundation models need
+  still uses it.
 - The README table of models said that the Buckingham potential uses Wolf
   summation. The default has been Ewald summation since v1.0.0, with Wolf as
   an option.
