@@ -31,6 +31,10 @@
   importing MACE then stopped with "module 'torch.jit' has no attribute
   'script'", because the e3nn 0.4 series that the MACE foundation models need
   still uses it.
+- The `[torchsim]` extra keeps torch-sim below 0.8. A fresh install took
+  torch-sim 0.8, which renamed the cell filters and changed the integrator
+  functions, so batched relaxation and MD stopped with "'unit' is not a valid
+  CellFilter" or "unexpected keyword argument 'dt'".
 - The README table of models said that the Buckingham potential uses Wolf
   summation. The default has been Ewald summation since v1.0.0, with Wolf as
   an option.

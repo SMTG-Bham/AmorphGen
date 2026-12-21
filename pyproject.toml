@@ -100,8 +100,10 @@ chgnet = [
 turbomace = [
     "turbomace>=0.1.0",
 ]
+# torch-sim 0.8 renamed the cell filters and changed the signatures of the
+# integrator init functions; the engine supports the 0.6 and 0.7 series.
 torchsim = [
-    "torch-sim-atomistic>=0.6; python_version >= '3.12'",
+    "torch-sim-atomistic>=0.6,<0.8; python_version >= '3.12'",
 ]
 # Symmetrix-XL accelerator for MACE models (--accelerator). Wheels exist for
 # Linux x86-64 only. The 0.2 series is the one the joined (torch-sim)
