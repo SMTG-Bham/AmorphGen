@@ -627,9 +627,10 @@ amorphgen --analyse --input-dir optimised_structures/ \
     --sq --sq-weighting neutron --rings --connectivity --voronoi Ge \
     --save-report report.txt --save-plot plots/
 
-# Compare with literature ranges (a-Ga2O3, a-SiO2, a-GeO2, a-HfO2 ship in examples/)
+# Compare with literature ranges. The reference files are installed with the package
+# (a-Ga2O3, a-TiO2, a-InGaZnO4, a-SiO2, a-GeO2, a-As); list them with --list-references
 amorphgen --analyse --input-dir optimised_structures/ \
-    --reference examples/reference_a_GeO2.yaml
+    --reference a-GeO2
 
 # Plot X-ray S(q) by Fourier transform of g(r) 
 amorphgen --analyse --input-dir optimised_structures/ \
@@ -1048,7 +1049,7 @@ For `--quench-T-step -100` and `--timestep 0.5`, common cooling rates are:
 | `chgnet` | CHGNet | Charge-informed, good CPU speed |
 | `7net-mf-ompa` | SevenNet | Multi-fidelity foundation, OMat+MPtrj+Alexandria |
 | `lennard-jones` | Classical | Pair potential, no GPU needed |
-| `buckingham` | Classical | Buckingham + Coulomb (Wolf summation), no GPU needed |
+| `buckingham` | Classical | Buckingham + Coulomb (Ewald summation by default, Wolf optional), no GPU needed |
 | `ace` | ACE | Potential file via `--model-path pot.yace` (pyace, CPU) |
 | `lammps` | LAMMPS | Any pair style via `--pair-style` / `--pair-coeff` (LAMMPSlib, CPU) |
 

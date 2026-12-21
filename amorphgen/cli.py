@@ -342,6 +342,8 @@ def _add_arguments(p):
                              "Use with --input-dir DIR.")
     g_mode.add_argument("--list-models", action="store_true",
                         help="Print available foundation models and exit.")
+    g_mode.add_argument("--list-references", action="store_true",
+                        help="Print the reference files shipped for --reference and exit.")
     g_mode.add_argument("--convert", default=None, metavar="PATH",
                         help="Convert one structure file or every "
                              "ASE-readable file in a directory to the format "
@@ -831,7 +833,8 @@ def _add_arguments(p):
                            "200; 0 turns them off). Structures are resampled, "
                            "not paths.")
     g_an.add_argument("--reference", default=None, metavar="YAML",
-                      help="Reference YAML; adds validation table.")
+                      help="Reference YAML file, or the name of a shipped one "
+                           "(e.g. a-Ga2O3; see --list-references); adds validation table.")
 
     g_hf = p.add_argument_group(
         "harmonic fit",
@@ -1467,6 +1470,42 @@ def _snapshot_sampling_kwargs(args, override, *, mq=False, report_path=None,
     }
 
 
+def _md_stages_for_mode(args, override: dict) -> list[int]:
+    """MD stages the selected mode will run under the ensembles of the config."""
+    if any(getattr(args, mode, None) for mode in (
+            "analyse", "random_gen", "batch_opt", "convert", "rank_from_log", "list_models")):
+        return []
+    if getattr(args, "mq_ensemble", False):
+        return [2, 3, 4, 5, 6]
+    if getattr(args, "hybrid_ensemble", False):
+        # torch-sim runs these stages at fixed volume whatever the default is.
+        return [] if override.get("engine", "ase") == "torchsim" else [4, 5, 6]
+    if getattr(args, "batch_quench", False):
+        return list(getattr(args, "batch_stages", None) or [5, 6, 7])
+    if getattr(args, "input_file", None) is not None:
+        return list(getattr(args, "stages", None) or [1, 2, 3, 4, 5, 6, 7])
+    return []
+
+
+def _warn_foundation_npt(args, override: dict) -> None:
+    """Warn before a foundation potential is run under a barostat at high temperature."""
+    from .configs.default_config import DEFAULT_CONFIG
+    from .utils import merge_config
+    from .utils.calculators import foundation_npt_warning
+
+    stages = _md_stages_for_mode(args, override)
+    if not stages:
+        return
+    cfg = merge_config(DEFAULT_CONFIG, override)
+    if override.get("model") is None and getattr(args, "model", None):
+        cfg["model"] = args.model
+    if override.get("model_path") is None and getattr(args, "model_path", None):
+        cfg["model_path"] = args.model_path
+    message = foundation_npt_warning(cfg, stages)
+    if message:
+        print(f"\n{message}\n")
+
+
 def _run_mq_ensemble(args, override: dict, analysis_config=None) -> None:
     """Full melt-quench ensemble: stages 1-4 once + N independent quenches.
 
@@ -1610,16 +1649,24 @@ def _run_hybrid_ensemble(args, override: dict) -> None:
         # torch-sim runs NVT only. DEFAULT_CONFIG has stage 4 as NPT, so unless
         # the user chose an ensemble (flag or YAML) switch the MD stages to NVT
         # here; an explicit NPT is refused before anything starts.
+        from .configs.default_config import DEFAULT_CONFIG
+        switched = []
         for key, flag in (("eq_high", "--eq-high-ensemble"), ("quench", "--quench-ensemble"),
                           ("eq_low", "--eq-low-ensemble")):
             chosen = (override.get(key) or {}).get("ensemble")
             if chosen is None:
                 override.setdefault(key, {})["ensemble"] = "NVT"
+                if str(DEFAULT_CONFIG[key].get("ensemble", "NVT")).upper() != "NVT":
+                    switched.append(key)
             elif str(chosen).upper() != "NVT":
                 print(f"Error: --engine torchsim runs NVT only; {flag} {chosen} is not "
                       f"supported. Drop the flag (NVT is used) or use --engine ase.")
                 sys.exit(1)
         print("  torch-sim engine: MD stages run NVT (fixed cell)")
+        if switched:
+            print(f"  Note: with --engine ase the same command runs {', '.join(switched)} "
+                  f"as NPT (the default). Set the ensemble explicitly to get the same "
+                  f"ensemble from both engines.")
 
         run_torchsim(snap_files, cfg_override=override, work_dir=quench_dir,
 
@@ -1779,8 +1826,8 @@ def _requires_calculator(args, analysis_config=None) -> bool:
     torch-free install. Elastic and harmonic vibrational descriptors do.
     """
     # Calculator-free modes (checked first — they may combine with input_file)
-    if (args.list_models or args.rank_from_log or args.convert
-            or args.extract_snapshots):
+    if (args.list_models or getattr(args, "list_references", False)
+            or args.rank_from_log or args.convert or args.extract_snapshots):
         return False
     if args.analyse:
         cfg = analysis_config or {}
@@ -1859,6 +1906,15 @@ def _main():
     if args.list_models:
         from .utils import list_models
         list_models()
+        sys.exit(0)
+
+    if args.list_references:
+        from .references import list_references, load_reference, reference_path
+        print("Reference files shipped with AmorphGen (use: --reference NAME):")
+        for name in list_references():
+            print(f"  {name:<14} {reference_path(name)}")
+            for source in load_reference(name).get("references", []):
+                print(f"      {source}")
         sys.exit(0)
 
     # ── Build config override ─────────────────────────────────────────────────
@@ -1982,6 +2038,8 @@ def _main():
         return
 
     # ── MQ-ensemble mode ──────────────────────────────────────────────────────
+    _warn_foundation_npt(args, override)
+
     # Full melt-quench ensemble workflow in one command:
     #   stages 1-4 (shared, from crystal) -> extract N snapshots -> stages 5-7
     #   independently per snapshot. Resume-aware at every step.
@@ -2713,9 +2771,12 @@ def _main():
         if ref_path:
             from .analysis.validate import (validate_against_reference,
                                             format_validation_report)
-            import yaml
-            with open(ref_path) as f:
-                reference = yaml.safe_load(f)
+            from .references import load_reference
+            try:
+                reference = load_reference(ref_path)
+            except FileNotFoundError as exc:
+                print(f"Error: {exc}")
+                sys.exit(1)
             v_result = validate_against_reference(sa, reference)
             v_text = format_validation_report(v_result)
             print(v_text)

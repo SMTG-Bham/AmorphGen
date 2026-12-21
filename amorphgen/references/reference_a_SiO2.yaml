@@ -1,6 +1,6 @@
 # Literature reference values for vitreous silica (a-SiO2).
 # Pass to amorphgen via:
-#   amorphgen --analyse --input-dir DIR --reference examples/reference_a_SiO2.yaml
+#   amorphgen --analyse --input-dir DIR --reference a-SiO2
 #
 # Each "expected" range is a [low, high] interval. A computed value inside
 # the range is reported "match"; within ~5% of either bound is "concern";

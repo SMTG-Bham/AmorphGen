@@ -120,7 +120,7 @@ amorphgen Ga2O3_supercell.xyz \
 # 3. Analyse against the bundled reference YAML (mq_ga2o3/final/ for Option B)
 amorphgen --analyse \
     --input-dir hybrid_ga2o3/final/ \
-    --reference examples/reference_a_Ga2O3.yaml \
+    --reference a-Ga2O3 \
     --save-report report.txt --save-plot plots/ --save-pdf
 ```
 
@@ -131,7 +131,7 @@ see {doc}`/api/analysis`.
 
 Reference files for a-SiO₂, a-GeO₂, a-HfO₂ and a-IrO₂ sit next to it in
 `examples/` in the repository. The reference file
-`examples/reference_a_Ga2O3.yaml` contains literature ranges for automatic
+The shipped `a-Ga2O3` reference (`amorphgen --list-references`) contains literature ranges for automatic
 match/concern/fail scoring. These example files are not installed by the
 Python wheel.
 
@@ -143,7 +143,7 @@ ensembles are not included. To inspect the bundled structure:
 
 ```bash
 amorphgen --analyse examples/validation/ga2o3/example_final.xyz \
-    --reference examples/reference_a_Ga2O3.yaml
+    --reference a-Ga2O3
 ```
 
 Its individual metrics need not equal the ensemble averages in the table.

@@ -1,0 +1,34 @@
+# Reference values for amorphous arsenic (a-As).
+# Pass to amorphgen via:
+#   amorphgen --analyse --input-dir DIR --reference a-As
+#
+# Each "expected" range is a [low, high] interval. A computed value inside
+# the range is reported "match"; within ~5% of either bound is "concern";
+# otherwise "fail".
+#
+# The central values are computed from the deposited model structure of
+# Liu et al., which reproduces the measured structure factor. They are model
+# values, not direct measurements.
+
+system: a-As
+
+references:
+  - "Liu et al., J. Am. Chem. Soc. 148, 9400 (2026)  -- machine-learned potential model; As-As 2.498 A, CN 3.0, As-As-As 98.6 deg, 4.54 g/cm^3"
+
+density:
+  expected: [4.4, 4.8]        # 4.54 (model); 4.74 is a commonly used measured value
+  units: "g/cm^3"
+
+bond_distances:
+  As-As:
+    expected: [2.45, 2.55]    # 2.498 A (model)
+    units: "A"
+
+coordination:
+  As-As:
+    mean_expected: [2.8, 3.2] # threefold network
+
+bond_angles:
+  As-As-As:
+    expected: [96.0, 101.0]   # 98.6 deg (model)
+    units: "deg"

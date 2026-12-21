@@ -1,0 +1,30 @@
+# Literature reference values for amorphous TiO2 (a-TiO2).
+# Pass to amorphgen via:
+#   amorphgen --analyse --input-dir DIR --reference a-TiO2
+#
+# Each "expected" range is a [low, high] interval. A computed value inside
+# the range is reported "match"; within ~5% of either bound is "concern";
+# otherwise "fail".
+#
+# The bond length and coordination number are from diffraction with reverse
+# Monte Carlo modelling; the ranges add 0.05 A and 0.5 to the reported values.
+# The density range is the one measured for evaporated films.
+
+system: a-TiO2
+
+references:
+  - "Petkov et al., J. Non-Cryst. Solids 231, 17 (1998)  -- electron and X-ray diffraction + RMC; Ti-O 1.94-1.96 A, CN(Ti) 5.3"
+  - "Mergel et al., Thin Solid Films 371, 218 (2000)  -- film density 3.0-3.6 g/cm^3"
+
+density:
+  expected: [3.0, 3.6]
+  units: "g/cm^3"
+
+bond_distances:
+  Ti-O:
+    expected: [1.89, 2.01]    # 1.94-1.96 A reported
+    units: "A"
+
+coordination:
+  Ti-O:
+    mean_expected: [4.8, 5.8] # 5.3 reported

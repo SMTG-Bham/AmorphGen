@@ -504,7 +504,7 @@ match/concern/fail scoring:
 ```bash
 amorphgen --analyse \
     --input-dir hybrid_ga2o3/final/ \
-    --reference examples/reference_a_Ga2O3.yaml \
+    --reference a-Ga2O3 \
     --save-report report.txt \
     --save-plot plots/ \
     --save-pdf
@@ -525,8 +525,13 @@ Validation: a-Ga2O3
   Summary: 4 match, 0 concern, 1 fail (out of 5 metrics)
 ```
 
-AmorphGen ships reference YAMLs for a-Ga₂O₃, a-SiO₂, a-GeO₂, a-HfO₂ and
-a-IrO₂ in ``examples/`` (``reference_a_<system>.yaml``). The GeO₂ file
+The reference files for a-Ga₂O₃, a-TiO₂, a-InGaZnO₄, a-SiO₂, a-GeO₂ and a-As
+are installed with the package, so ``--reference`` takes a name
+(``a-Ga2O3``) as well as a path to your own file. ``amorphgen
+--list-references`` prints the names, the file locations and the sources.
+Before version 1.2.1 the files were in ``examples/``, and a path such as
+``examples/reference_a_Ga2O3.yaml`` still resolves to the installed file.
+The GeO₂ file
 notes that the neutron partial structure factors of Salmon et al. (2005)
 allow a partial-by-partial comparison with ``--sq --sq-weighting neutron``.
 Write your own for other systems by following the same schema.
@@ -1461,9 +1466,8 @@ from amorphgen.analysis import EnsembleSpec, compare_ensembles
 
 # Validate against reference
 from amorphgen.analysis import validate_against_reference, format_validation_report
-import yaml
-with open("examples/reference_a_Ga2O3.yaml") as f:
-    ref = yaml.safe_load(f)
+from amorphgen.references import load_reference
+ref = load_reference("a-Ga2O3")   # a shipped name, or a path to your own file
 print(format_validation_report(validate_against_reference(sa, ref)))
 ```
 

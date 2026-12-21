@@ -1,6 +1,6 @@
 # Literature reference values for amorphous Ga2O3 (a-Ga2O3).
 # Pass to amorphgen via:
-#   amorphgen --analyse --input-dir DIR --reference examples/reference_a_Ga2O3.yaml
+#   amorphgen --analyse --input-dir DIR --reference a-Ga2O3
 #
 # Each "expected" range is a [low, high] interval. A computed value inside
 # the range is reported "match"; within ~5% of either bound is "concern";

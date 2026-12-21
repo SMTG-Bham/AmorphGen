@@ -251,6 +251,12 @@ and calculator. In particular:
   and validate the model for the system.
 - NPT allows the volume to change. Use NVT when holding a validated density
   fixed, and inspect volume changes under NPT. See {doc}`best-practices`.
+- The default melt and high-temperature equilibration stages run NPT. With a
+  foundation model (MACE, CHGNet, SevenNet), AmorphGen prints a warning
+  before any NPT stage at 1000 K or above, because these potentials can be
+  unreliable for a hot liquid under a barostat. To keep the volume fixed, add
+  `--melt-ensemble NVT --eq-high-ensemble NVT` and start from a cell at the
+  target density.
 
 ## Example `mq.yaml` for an oxide
 
@@ -404,7 +410,7 @@ To compare structural metrics with reference ranges, pair `--mq-ensemble` with a
 ```bash
 amorphgen --analyse --input-dir ga2o3_mq/final/ \
     --cutoff auto-rdf --per-structure --bond-order \
-    --reference reference_a_Ga2O3.yaml \
+    --reference a-Ga2O3 \
     --save-report mq_report.txt --save-plot mq_plots/ --save-pdf
 ```
 

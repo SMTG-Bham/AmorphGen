@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amorphgen"
-version = "1.2.0"
+version = "1.2.1"
 description = "Amorphous structure generation via melt-quench MD and random placement"
 readme = "README.md"
 license = "MIT"
@@ -84,9 +84,14 @@ dependencies = [
 # 3-tuples and raises "ValueError: too many values to unpack" when the
 # foundation model is loaded. Pin e3nn here to keep MACE working
 # out-of-the-box.
+#
+# e3nn 0.4.x builds its functions with torch.jit.script, which torch 2.16
+# removed ("module 'torch.jit' has no attribute 'script'" on import of mace).
+# Every extra that pins e3nn below 0.5 therefore also keeps torch below 2.16.
 mace = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
 ]
 chgnet = [
     "chgnet>=0.3",
@@ -95,8 +100,10 @@ chgnet = [
 turbomace = [
     "turbomace>=0.1.0",
 ]
+# torch-sim 0.8 renamed the cell filters and changed the signatures of the
+# integrator init functions; the engine supports the 0.6 and 0.7 series.
 torchsim = [
-    "torch-sim-atomistic>=0.6; python_version >= '3.12'",
+    "torch-sim-atomistic>=0.6,<0.8; python_version >= '3.12'",
 ]
 # Symmetrix-XL accelerator for MACE models (--accelerator). Wheels exist for
 # Linux x86-64 only. The 0.2 series is the one the joined (torch-sim)
@@ -106,6 +113,7 @@ torchsim = [
 symmetrix-xl = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
     "symmetrix-xl[mace]>=0.2,<0.3",
 ]
 # Optional speed-up (random placement, kept neighbour lists): the loops are compiled with
@@ -144,6 +152,7 @@ analysis = []
 all = [
     "mace-torch>=0.3",
     "e3nn>=0.4.4,<0.5",
+    "torch<2.16",
     "chgnet>=0.3",
 ]
 # Everything in one env -- only works if you skip MACE foundation models
@@ -183,6 +192,7 @@ namespaces = false
 "amorphgen" = ["slurm_runtime.sh"]
 "amorphgen.analysis" = ["data/*.json"]
 "amorphgen.configs" = ["*.yaml"]
+"amorphgen.references" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
