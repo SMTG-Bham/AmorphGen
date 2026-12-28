@@ -400,6 +400,14 @@ class TestSqNormalisation:
             A, B, C = _WK95_XRAY[s]
             assert tuple(A) == a and tuple(B) == b and C == c, s
 
+    def test_xray_form_factor_of_hydrogen_is_the_free_atom(self):
+        """The 1s hydrogen atom has the exact form factor
+        f0(q) = (1 + (q*a0/2)**2)**-2, with a0 the Bohr radius."""
+        from amorphgen.analysis.rdf import xray_form_factor
+        q = np.linspace(0.0, 10.0, 101)
+        exact = (1.0 + (q * 0.529177 / 2.0) ** 2) ** -2
+        assert np.allclose(xray_form_factor("H", q), exact, atol=0.002)
+
     def test_xray_form_factor_is_z_at_q0_and_decays(self):
         """Waasmaier-Kirfel f0(q): f0(0) = Z for every tabulated element,
         monotonically decreasing, and O falls off faster than Ga (which is
