@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The `[sevennet]` and `[full]` extras keep PyTorch below 2.16, as `[mace]`,
+  `[all]` and `[symmetrix-xl]` already do. SevenNet calls `torch.jit.script`
+  on import, so a fresh install with torch 2.16 stopped with "module
+  'torch.jit' has no attribute 'script'". `[chgnet]` is unchanged, since
+  CHGNet works with torch 2.16.
+
 ## v1.2.1 (2026-12-21)
 
 ### Added
