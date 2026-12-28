@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- A warning is printed when consecutive MD stages do not meet at the same
+  temperature, for example a hold at 3000 K followed by a quench that starts
+  at 2000 K. It names the two stages and the settings. The run goes on, since
+  a jump can be intended. Only the stages that run are compared.
+
 ### Fixed
 
 - The `[sevennet]` and `[full]` extras keep PyTorch below 2.16, as `[mace]`,

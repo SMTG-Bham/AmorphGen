@@ -1506,6 +1506,23 @@ def _warn_foundation_npt(args, override: dict) -> None:
         print(f"\n{message}\n")
 
 
+def _warn_stage_temperatures(args, override: dict) -> None:
+    """Warn when consecutive MD stages do not meet at the same temperature."""
+    from .configs.default_config import DEFAULT_CONFIG
+    from .utils import merge_config
+    from .utils.common import stage_temperature_warning
+
+    if getattr(args, "hybrid_ensemble", False):
+        stages = [4, 5, 6]            # whichever engine runs them
+    else:
+        stages = _md_stages_for_mode(args, override)
+    if not stages:
+        return
+    message = stage_temperature_warning(merge_config(DEFAULT_CONFIG, override), stages)
+    if message:
+        print(f"\n{message}\n")
+
+
 def _run_mq_ensemble(args, override: dict, analysis_config=None) -> None:
     """Full melt-quench ensemble: stages 1-4 once + N independent quenches.
 
@@ -2039,6 +2056,7 @@ def _main():
 
     # ── MQ-ensemble mode ──────────────────────────────────────────────────────
     _warn_foundation_npt(args, override)
+    _warn_stage_temperatures(args, override)
 
     # Full melt-quench ensemble workflow in one command:
     #   stages 1-4 (shared, from crystal) -> extract N snapshots -> stages 5-7

@@ -486,6 +486,64 @@ def run_index_for(cfg: dict) -> int:
     return scoped_run_index(0, int(ri), "pipeline")
 
 
+# Temperature each MD stage starts at and ends at, by config section.
+_STAGE_TEMPERATURE_KEYS = {
+    2: ("eq_premelt", "T", "T"),
+    3: ("melt", "T_start", "T_end"),
+    4: ("eq_high", "T", "T"),
+    5: ("quench", "T_start", "T_end"),
+    6: ("eq_low", "T", "T"),
+}
+STAGE_TEMPERATURE_TOL = 1.0   # K
+
+
+def stage_temperature_jumps(cfg: dict, stages, tol: float = STAGE_TEMPERATURE_TOL) -> list:
+    """Temperature jumps between consecutive MD stages of *stages*.
+
+    *cfg* is the merged configuration. Each MD stage that runs is compared
+    with the next one that runs: the temperature the first ends at against
+    the temperature the second starts at. Returns one
+    ``(stage, key, T, next_stage, next_key, next_T)`` tuple for every pair
+    that differs by more than *tol* kelvin. The optimisation stages (1, 7)
+    have no temperature and are skipped, as is a stage whose temperature
+    is not a number.
+    """
+    ends = []
+    for stage in sorted(set(stages or [])):
+        if stage not in _STAGE_TEMPERATURE_KEYS:
+            continue
+        section, first, last = _STAGE_TEMPERATURE_KEYS[stage]
+        block = cfg.get(section)
+        if not isinstance(block, dict):
+            continue
+        t_in, t_out = block.get(first), block.get(last)
+        if not all(isinstance(t, (int, float)) and not isinstance(t, bool)
+                   for t in (t_in, t_out)):
+            continue
+        ends.append((stage, f"{section}.{first}", float(t_in),
+                     f"{section}.{last}", float(t_out)))
+    jumps = []
+    for (s1, _, _, k_out, t_out), (s2, k_in, t_in, _, _) in zip(ends, ends[1:]):
+        if abs(t_out - t_in) > tol:
+            jumps.append((s1, k_out, t_out, s2, k_in, t_in))
+    return jumps
+
+
+def stage_temperature_warning(cfg: dict, stages, tol: float = STAGE_TEMPERATURE_TOL) -> str | None:
+    """Warning text for :func:`stage_temperature_jumps`, or None if the stages join up."""
+    jumps = stage_temperature_jumps(cfg, stages, tol)
+    if not jumps:
+        return None
+    lines = [f"    stage {s1} ends at {t1:g} K ({k1}), stage {s2} starts at {t2:g} K ({k2})"
+             for s1, k1, t1, s2, k2, t2 in jumps]
+    return (
+        "Warning: the temperature jumps between consecutive MD stages.\n"
+        + "\n".join(lines) + "\n"
+        "  The thermostat is then set to the new temperature in one step. If this\n"
+        "  is not intended, make the temperatures of these stages match."
+    )
+
+
 def resolve_ramp(T_start: float, T_end: float, T_step: float) -> list[float]:
     """
     Generate the list of temperatures for a ramp from ``T_start`` to ``T_end``.
