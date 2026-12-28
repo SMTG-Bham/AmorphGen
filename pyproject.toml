@@ -137,8 +137,12 @@ lammps = [
 # SevenNet pulls in e3nn>=0.5, which conflicts with the MACE pin above.
 # Install SevenNet in its own environment, or with `[full]` if you accept
 # that MACE foundation-model loading may then break.
+#
+# SevenNet also calls torch.jit.script in its own code, so it needs the same
+# torch bound as [mace] although it uses e3nn>=0.5.
 sevennet = [
     "sevenn>=0.10",
+    "torch<2.16",
 ]
 
 # DEPRECATED alias (matplotlib moved into the core dependencies).
@@ -161,6 +165,7 @@ full = [
     "mace-torch>=0.3",
     "chgnet>=0.3",
     "sevenn>=0.10",
+    "torch<2.16",
 ]
 dev = [
     "pytest>=7.0",
